@@ -1,6 +1,9 @@
+import solid from "@solidjs/vite-plugin";
+import UnoCSS from "@unocss/vite";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  plugins: [UnoCSS(), solid()],
   optimizeDeps: { exclude: ["gifski-wasm"] },
   worker: { format: "es" },
   server: {
