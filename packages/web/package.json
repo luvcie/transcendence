@@ -19,6 +19,7 @@
     "solid-js": "2.0.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@solidjs/vite-plugin": "3.0.1",
     "@unocss/preset-wind4": "66.13.0",
     "@unocss/vite": "66.13.0",

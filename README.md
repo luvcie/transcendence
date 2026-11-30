@@ -106,6 +106,20 @@ Tests require permission to bind loopback sockets. The [Dockerfile](Dockerfile)
 builds and starts the same application with `HOST=0.0.0.0`; [fly.toml](fly.toml)
 contains the Fly.io service configuration.
 
+The chooser and Audio browser tests use Node.js 22.12 or newer and headless
+Chromium. From the repository root after `bun install --frozen-lockfile`:
+
+```sh
+bun run --cwd packages/web playwright install --only-shell chromium
+bun run test:browser
+```
+
+The browser suite builds the web app and starts Vite preview on
+`127.0.0.1:4173`. It runs separately from the package tests and needs no API
+server. Linux hosts may also need the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies).
+To use an installed Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path
+when running `bun run test:browser`.
+
 ## Multiplayer architecture
 
 The server owns game state, attack routing and results. Clients send sequenced

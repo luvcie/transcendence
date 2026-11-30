@@ -176,6 +176,8 @@ The home chooser is the first Solid screen. The pinned Solid Vite plugin support
 Vite 8 and 9. Keep Vite and the Solid packages pinned to exact versions during the
 migration. `bun run check` type-checks TSX. The existing `bun test` setup covers the
 shared contract, package logic and extraction of control state styles.
+`bun run test:browser` exercises the built chooser and Audio controls in Chromium.
+[Browser test setup](../README.md#checks-and-production)
 
 Kobalte 2.0 supplies the chooser's Cards, Buttons, Checkboxes and back-button
 Tooltips, and the Audio panel's Switches. The shared controls wrap native buttons
