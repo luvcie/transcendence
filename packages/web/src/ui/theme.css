@@ -1,0 +1,15 @@
+:root {
+  --ui-surface: #181818;
+  --ui-text: #eee;
+  --ui-muted: #aaa;
+  --ui-border: #444;
+  --ui-divider: #383838;
+  --ui-control: #252525;
+  --ui-control-hover: #383838;
+  --ui-control-border: #666;
+  --ui-control-radius: 0px;
+  --ui-accent: #22d3ee;
+  --ui-accent-hover: #75e6f4;
+  --ui-on-accent: #111;
+  --ui-focus: var(--ui-accent);
+}

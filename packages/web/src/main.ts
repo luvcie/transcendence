@@ -1,3 +1,7 @@
+import "virtual:uno.css";
+import "./ui/theme.css";
+import "./ui/controls.css";
+import { mountAudioSettings } from "./audio-settings";
 import { setText, setHidden, setDisabled, setAttributeIfChanged } from "./dom-update";
 import { mountReplayControls } from "./replay-controls";
 import { mountCompetitivePlayback } from "./competitive-playback";
@@ -17,7 +21,6 @@ import { SoundPlayer } from "./sound-player";
 import { SoundState } from "./sound-state";
 import { setupSounds } from "./sound-settings";
 import { ZenMusic } from "./zen-music";
-import { setupMusic } from "./music-settings";
 import { mountVolumeOverlay } from "./volume-overlay";
 import { GameSounds } from "./game-sounds";
 import { withMatchReplaySounds, withSprintReplaySounds, type ReplaySoundOutput } from "./replay-sounds";
@@ -31,16 +34,19 @@ import { MultiplayerSkinPreference, setupMultiplayerSkinSetting, shareableSkinId
 import { mountGameplayInput } from "./gameplay-input";
 import { createTouchControls } from "./touch-controls";
 import { mountHoldExit } from "./hold-exit";
+import { mountGuestMenuEscape } from "./guest-menu";
 import { renderOnlineWaiting } from "./waiting-view";
 import { bindGameStats, snapshotDisplay, type GameDisplay } from "./game-display";
 import { initialView, mountAppView, onlineView, toolPaths, type ToolView } from "./app-view";
+import { createHomePreferences } from "./home-contract";
+import { mountHomeScreen } from "./home-screen";
 import { Singleplayer, SINGLEPLAYER_MODES, formatTime, finesseSummary, type SingleplayerMode } from "./singleplayer";
 import { SprintRecorder } from "@42tris/replay";
 import { abandonSprintRecording, sprintRecordingFor, startSprintRecording } from "./sprint-recording";
 import { SprintPlayback } from "./sprint-playback";
 import { SessionDiagnostics } from "./session-diagnostics";
 import { configuredInputLead } from "./netplay-options";
-import { mountModeCard, SprintCountdown } from "./sprint-training";
+import { SprintCountdown } from "./sprint-training";
 import { mountEmojiEditor } from "./emoji-editor";
 import { mountMinolens } from "./minolens/view";
 
@@ -61,7 +67,13 @@ let hasResume = false;
 try { hasResume = !!sessionStorage.getItem("42tris.resume"); } catch { /* Online session will report storage failures. */ }
 const entryView = initialView(location.href, hasResume);
 let atHome = entryView !== "lobby";
-const showView = mountAppView(document);
+const homePreferences = createHomePreferences(() => localStorage);
+const skins = new SkinState(() => localStorage);
+void skins.select(skins.preferences.active, false);
+const showView = mountAppView(document, host => mountHomeScreen(host, {
+  preferences: homePreferences, skins,
+  actions: { chooseMode, openEditor },
+}));
 showView(entryView);
 
 const canvas = document.querySelector<HTMLCanvasElement>("#board")!;
@@ -85,26 +97,20 @@ const replayToggle = document.querySelector<HTMLButtonElement>("#replay-toggle")
 const zenStatus = document.querySelector<HTMLParagraphElement>("#zen-status")!;
 const LETTERS = "_ZLOSIJT";
 const pressed = new Map<string, Action>();
-for (const mode of ["sprint", "zen"] as const) mountModeCard(document, mode, () => localStorage);
-const sprintOption = document.querySelector<HTMLInputElement>("#sprint-reset-finesse")!;
-const finesseSoundOptions = {
-  sprint: document.querySelector<HTMLInputElement>("#sprint-sound-finesse")!,
-  zen: document.querySelector<HTMLInputElement>("#zen-sound-finesse")!,
-};
 const countdown = new SprintCountdown();
 const countdownOverlay = document.querySelector<HTMLElement>("#sprint-countdown")!;
 let resetOnFinesseFault = false;
 let soundOnFinesseFault = false;
 const bindings = loadKeybinds();
 const cancelKeyCapture = setupKeybinds(bindings, updateControls);
-const skins = new SkinState(() => localStorage);
-void skins.select(skins.preferences.active, false);
 const multiplayerSkins = new MultiplayerSkinPreference();
 setupMultiplayerSkinSetting(multiplayerSkins);
 const soundPlayer = new SoundPlayer();
 const music = new ZenMusic(() => soundPlayer.audio(), () => localStorage);
-setupMusic(music, syncZenMusic);
 const sounds = new SoundState(() => localStorage, (pack, signal, mode) => soundPlayer.load(pack, signal, mode));
+const audioSettings = mountAudioSettings(document.querySelector<HTMLElement>("#audio-settings")!, music, sounds,
+  syncZenMusic, enabled => soundSettings.setEnabled(enabled));
+const soundSettings = setupSounds(sounds, soundPlayer, audioSettings.refreshSounds);
 const gameSounds = new GameSounds(() => sounds.preferences.enabled ? sounds.loaded?.pack : undefined,
   clips => {
     if (sounds.preferences.enabled && sounds.loaded && !document.hidden && !atHome && !settingsDialog.open && !activePlayback()) soundPlayer.play(clips, sounds.loaded);
@@ -116,7 +122,7 @@ const replaySoundOutput: ReplaySoundOutput = {
   },
   stop: () => soundPlayer.stop(),
 };
-setupSettingsTabs(cancelKeyCapture, setupSkins(skins), setupSounds(sounds, soundPlayer));
+setupSettingsTabs(cancelKeyCapture, setupSkins(skins), soundSettings.show);
 void sounds.select(sounds.preferences.active, false);
 const unlockSounds = () => {
   if (sounds.preferences.enabled && sounds.preferences.active !== "silent") {
@@ -174,6 +180,9 @@ const pauseDialog = document.querySelector<HTMLDialogElement>("#pause-dialog")!;
 const settingsDialog = document.querySelector<HTMLDialogElement>("#settings-dialog")!;
 const abandonDialog = document.querySelector<HTMLDialogElement>("#abandon-dialog")!;
 const navSettingsButton = document.querySelector<HTMLButtonElement>("#nav-settings-button")!;
+const guestMenu = document.querySelector<HTMLDetailsElement>("#guest-menu")!;
+const guestSummary = guestMenu.querySelector("summary")!;
+const disposeGuestMenuEscape = mountGuestMenuEscape(window, guestMenu);
 const pauseSettingsButton = document.querySelector<HTMLButtonElement>("#settings-button")!;
 const emojiView = document.querySelector<HTMLElement>("#emoji-view")!;
 const minolensView = document.querySelector<HTMLElement>("#minolens-view")!;
@@ -188,7 +197,7 @@ const volumeOverlay = mountVolumeOverlay(document, window, {
 const holdExit = mountHoldExit(window, document, {
   active: () => !atHome && !online && !activePlayback() && !!solo && !solo.paused && !solo.result
     && !document.hidden && !settingsDialog.open && !pauseDialog.open && !abandonDialog.open,
-  exit: showHome,
+  exit: () => showLocalMenu(),
 });
 
 function syncZenMusic() {
@@ -209,8 +218,12 @@ function releaseSoloControls() {
 
 function focusView() {
   const gameView = document.querySelector<HTMLElement>("#game-view")!;
+  if (gameView.hidden && atHome && emojiView.hidden && minolensView.hidden) {
+    showView.focusHome();
+    return;
+  }
   const heading = !atHome ? "#view-title" : !emojiView.hidden ? "#emoji-title"
-    : !minolensView.hidden ? "#minolens-title" : "#home-title";
+    : "#minolens-title";
   (gameView.hidden ? document.querySelector<HTMLElement>(heading)! : gameView).focus({ preventScroll: true });
 }
 
@@ -267,7 +280,7 @@ function closeSettings() {
   pauseSettingsButton.focus({ preventScroll: true });
 }
 
-async function launchMode(mode: SingleplayerMode, training = mode === "sprint" && sprintOption.checked) {
+async function launchMode(mode: SingleplayerMode, training = mode === "sprint" && homePreferences.getSnapshot().sprint.resetOnFinesseFault) {
   holdExit.cancel();
   volumeOverlay.hide();
   const request = ++modeRequest;
@@ -280,7 +293,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   countdown.cancel();
   countdownOverlay.hidden = true;
   resetOnFinesseFault = mode === "sprint" && training;
-  soundOnFinesseFault = finesseSoundOptions[mode].checked;
+  soundOnFinesseFault = homePreferences.getSnapshot()[mode].soundOnFinesseFault;
   stopPlayback();
   const random = new Uint32Array(1);
   do { crypto.getRandomValues(random); } while (random[0] === seed);
@@ -365,10 +378,10 @@ function closeMenus() {
 
 async function enterHome() {
   if (!await abandonSolo()) return;
-  showHome();
+  showLocalMenu();
 }
 
-function showHome() {
+function showLocalMenu(tool?: ToolView) {
   holdExit.cancel();
   volumeOverlay.hide();
   modeRequest++;
@@ -387,9 +400,12 @@ function showHome() {
   display = null;
   resultPanel.hidden = true;
   atHome = true;
-  showView("home");
   status.textContent = "";
-  focusView();
+  if (tool) showTool(tool);
+  else {
+    showView("home");
+    focusView();
+  }
 }
 
 async function chooseMode(mode: SingleplayerMode) {
@@ -461,7 +477,7 @@ function mountEditor() {
     // same sounds as zen, the main game ones stay quiet outside a game
     const editorSounds = new GameSounds(() => sounds.preferences.enabled ? sounds.loaded?.pack : undefined, clips => {
       if (sounds.preferences.enabled && sounds.loaded && !document.hidden && !emojiView.hidden && !settingsDialog.open) soundPlayer.play(clips, sounds.loaded);
-    }, () => finesseSoundOptions.zen.checked);
+    }, () => homePreferences.getSnapshot().zen.soundOnFinesseFault);
     pasteEditorBoard = mountEmojiEditor(emojiView, skins, { bindings, handling: () => handling, ghost: () => showGhost, sounds: editorSounds });
   }
   let board: string | null;
@@ -474,7 +490,7 @@ function mountEditor() {
 
 let minolensMounted = false;
 function showTool(view: ToolView, push = true) {
-  if (push) history.pushState(null, "", toolPaths[view]);
+  if (push && location.pathname !== toolPaths[view]) history.pushState(null, "", toolPaths[view]);
   showView(view);
   if (view === "emoji") mountEditor();
   else if (!minolensMounted) {
@@ -487,7 +503,12 @@ function showTool(view: ToolView, push = true) {
     });
   }
 }
-document.querySelector("#editor-button")!.addEventListener("click", () => showTool("emoji"));
+async function openEditor() {
+  if (!await abandonSolo()) return;
+  showLocalMenu("emoji");
+  window.scrollTo(0, 0);
+}
+
 for (const [selector, view] of [["#emoji-screenshot", "minolens"], ["#minolens-back", "emoji"]] as const) {
   document.querySelector<HTMLAnchorElement>(selector)!.addEventListener("click", event => {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -500,13 +521,15 @@ window.addEventListener("popstate", () => {
   if (!atHome) return;
   const view = initialView(location.href, false);
   if (view === "emoji" || view === "minolens") showTool(view, false);
-  else if (!emojiView.hidden || !minolensView.hidden) showHome();
+  else if (!emojiView.hidden || !minolensView.hidden) showLocalMenu();
 });
+for (const eventType of ["focusin", "pointerdown"]) {
+  document.addEventListener(eventType, event => {
+    if (guestMenu.open && event.target instanceof Node && !guestMenu.contains(event.target)) guestMenu.open = false;
+  });
+}
 document.querySelector("#online-button")!.addEventListener("click", enterOnline);
 for (const id of ["#home-button", "#solo-button", "#result-home-button", "#pause-home-button"]) document.querySelector(id)!.addEventListener("click", enterHome);
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-mode]")) {
-  button.addEventListener("click", () => chooseMode(button.dataset.mode as SingleplayerMode));
-}
 document.querySelector("#retry-button")!.addEventListener("click", restart);
 document.querySelector("#watch-replay-button")!.addEventListener("click", () => { void watchSprintReplay(); });
 const replayControls = mountReplayControls(document, {
@@ -515,7 +538,10 @@ const replayControls = mountReplayControls(document, {
 document.querySelector("#pause-restart-button")!.addEventListener("click", () => { closeMenus(); restart(); });
 document.querySelector("#resume-button")!.addEventListener("click", resume);
 pauseSettingsButton.addEventListener("click", () => openSettings(true));
-navSettingsButton.addEventListener("click", () => openSettings(false));
+navSettingsButton.addEventListener("click", () => {
+  guestMenu.open = false;
+  openSettings(false);
+});
 document.querySelector("#settings-back")!.addEventListener("click", closeSettings);
 dismissSettingsOnBackdrop(settingsDialog, closeSettings);
 holdButton.addEventListener("click", () => {
@@ -734,6 +760,11 @@ function render() {
 }
 
 function toggleMenu() {
+  if (guestMenu.open) {
+    guestMenu.open = false;
+    guestSummary.focus({ preventScroll: true });
+    return;
+  }
   if (settingsDialog.open) { closeSettings(); return; }
   if (activePlayback()) { backToResults(); return; }
   if (abandonDialog.open) abandonDialog.close("cancel");
@@ -813,7 +844,13 @@ function frame(now: number) {
 }
 
 let frameId = requestAnimationFrame(frame);
-window.addEventListener("pagehide", e => { holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop(); if (!e.persisted) { holdExit.dispose(); volumeOverlay.dispose(); inputMount(); replayControls.dispose(); stopPlayback(); } });
+window.addEventListener("pagehide", e => {
+  holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop();
+  if (!e.persisted) {
+    showView.disposeHome(); audioSettings.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
+    inputMount(); replayControls.dispose(); stopPlayback();
+  }
+});
 window.addEventListener("pageshow", e => { if (e.persisted) { online?.session.start(); frameId = requestAnimationFrame(frame); } });
 if (entryView === "emoji" || entryView === "minolens") showTool(entryView, false);
 else if (!atHome) enterOnline();

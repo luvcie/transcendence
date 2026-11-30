@@ -3,9 +3,12 @@ import { comboClip, type SoundClip } from "./sound-pack";
 import { SoundPlayer } from "./sound-player";
 import { customSound, resolveSound, SoundState } from "./sound-state";
 import { createSettingsGroup, setupSettingsSearch } from "./settings-search";
-import { levelToVolume, volumeToLevel } from "./audio-volume";
 
-export function setupSounds(state: SoundState, player: SoundPlayer) {
+export function setupSounds(
+  state: SoundState,
+  player: SoundPlayer,
+  refreshAudio: (preferences: Pick<SoundState["preferences"], "enabled" | "volume">) => void,
+) {
   const panel = document.querySelector<HTMLElement>("#settings-sounds")!;
   const list = document.querySelector<HTMLElement>("#sound-list")!;
   const filter = setupSettingsSearch(document.querySelector<HTMLInputElement>("#sound-search")!, list,
@@ -14,16 +17,10 @@ export function setupSounds(state: SoundState, player: SoundPlayer) {
   const form = document.querySelector<HTMLFormElement>("#sound-form")!;
   const input = document.querySelector<HTMLTextAreaElement>("#custom-sound")!;
   const add = form.querySelector<HTMLButtonElement>("button")!;
-  const enabled = document.querySelector<HTMLInputElement>("#sounds-enabled")!;
-  const volume = document.querySelector<HTMLInputElement>("#sound-volume")!;
-  const output = document.querySelector<HTMLOutputElement>("#sound-volume-value")!;
   let generation = 0;
   function refresh() {
     document.querySelector("#sound-selected")!.textContent = `Selected: ${resolveSound(state.preferences).label}`;
-    enabled.checked = state.preferences.enabled;
-    volume.value = String(Math.round(volumeToLevel(state.preferences.volume) * 100));
-    output.value = `${Math.round(state.preferences.volume * 100)}%`;
-    volume.setAttribute("aria-valuetext", output.value);
+    refreshAudio(state.preferences);
     player.setVolume(state.preferences.enabled ? state.preferences.volume : 0);
     if (!panel.hidden) for (const button of list.querySelectorAll<HTMLButtonElement>("button[data-sound]")) {
       const selected = button.dataset.sound === state.preferences.active;
@@ -33,12 +30,11 @@ export function setupSounds(state: SoundState, player: SoundPlayer) {
     note.textContent = state.message;
   }
   state.changed = refresh;
-  enabled.addEventListener("change", () => {
+  function setEnabled(enabled: boolean) {
     player.stop();
-    state.configure({ enabled: enabled.checked });
-    if (enabled.checked) void player.unlock().catch((error: Error) => { note.textContent = error.message; });
-  });
-  volume.addEventListener("input", () => state.configure({ volume: levelToVolume(volume.valueAsNumber / 100) }));
+    state.configure({ enabled });
+    if (enabled) void player.unlock().catch((error: Error) => { note.textContent = error.message; });
+  }
   function link(url: string, text: string) {
     const anchor = document.createElement("a");
     anchor.href = url; anchor.textContent = text; anchor.target = "_blank"; anchor.rel = "noreferrer";
@@ -142,9 +138,10 @@ export function setupSounds(state: SoundState, player: SoundPlayer) {
     });
   });
   refresh();
-  return (open: boolean) => {
+  function show(open: boolean) {
     panel.hidden = !open;
     if (open) render();
     else { generation++; player.stop(); state.cancelPendingAdd(); }
-  };
+  }
+  return { show, setEnabled };
 }

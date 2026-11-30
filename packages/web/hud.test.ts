@@ -4,6 +4,7 @@ import { SprintRecorder, verifySprintReplayExecution } from "@42tris/replay";
 import { Singleplayer, SINGLEPLAYER_MODES, formatTime, finesseSummary } from "./src/singleplayer";
 import { bindGameStats, snapshotDisplay } from "./src/game-display";
 import { SprintPlayback } from "./src/sprint-playback";
+import { createHomePreferences } from "./src/home-contract";
 import { sprintRecordingFor, startSprintRecording } from "./src/sprint-recording";
 import { fitCanvas, pixelRatio } from "./src/canvas-resolution";
 import * as domUpdate from "./src/dom-update";
@@ -232,7 +233,8 @@ test("Sprint keeps its clock running while Settings is open and releases held in
   const context = Object.assign(h.context, {
     startSprintRecording, seed: undefined, modeRequest: 0, handling: DEFAULT_HANDLING,
     performance: { now: () => now }, cancelKeyCapture() {},
-    resetOnFinesseFault: false, soundOnFinesseFault: false, finesseSoundOptions: { sprint: { checked: false } },
+    resetOnFinesseFault: false, soundOnFinesseFault: false,
+    homePreferences: createHomePreferences(() => ({ getItem: () => null, setItem() {} })),
     soundedGame: null, soundedResult: null, gameSounds: { reset() {}, observe() {} },
     music: { release() {} }, stopPlayback() {}, showView() {}, focusView() {}, syncZenMusic() {},
     inputMount: { ...h.context.inputMount, setTouchBlocked() {} },

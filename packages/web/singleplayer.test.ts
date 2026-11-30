@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { Game, Input, Piece, DEFAULT_HANDLING } from "@42tris/core";
 import { Singleplayer, finesseSummary, formatTime } from "./src/singleplayer";
-import { initialView } from "./src/app-view";
+import { initialView, mountAppView } from "./src/app-view";
+import { FakeDocument } from "./test-dom";
 
 function well(game: Game, lines = 4) {
   game.board.fill(0);
@@ -38,6 +39,24 @@ test.each([["/tetorisueditor", "emoji"], ["/minolens", "minolens"]] as const)(
     expect(initialView(url, false)).toBe(view);
     expect(initialView(url + "/", true)).toBe(view);
     expect(initialView(url + "/other", false)).toBe("home");
+});
+
+test("tool views focus their own heading without selecting a game mode in the header", () => {
+  const document = new FakeDocument();
+  const showView = mountAppView(document as unknown as Document);
+  for (const [view, current, title] of [
+    ["home", "solo-button", "home-title"],
+    ["emoji", null, "emoji-title"],
+    ["minolens", null, "minolens-title"],
+    ["lobby", "online-button", "view-title"],
+    ["emoji", null, "emoji-title"],
+  ] as const) {
+    showView(view);
+    for (const id of ["solo-button", "online-button"]) {
+      expect(document.querySelector(`#${id}`).getAttribute("aria-current")).toBe(id === current ? "page" : "false");
+    }
+    expect(document.focused).toBe(document.querySelector(`#${title}`));
+  }
 });
 
 test.each([4, 8, 10, 12])("Zen retains width %i, opening preview and automatic undo without a preference", width => {

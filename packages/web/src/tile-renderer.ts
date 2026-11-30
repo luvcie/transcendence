@@ -60,8 +60,7 @@ export function previewLayout(piece: PieceId, width: number, height: number, cel
 }
 
 export function drawPiecePreview(ctx: CanvasRenderingContext2D, piece: PieceId, cell: number,
-  width: number, height: number, offsetY = 0, skin?: LoadedSkin) {
-  const frame = skin ? skinFrame(skin) : 0;
+  width: number, height: number, offsetY = 0, skin?: LoadedSkin, frame = skin ? skinFrame(skin) : 0) {
   const minos = MINOS[piece][0];
   const offset = previewLayout(piece, width, height, cell);
   for (let i = 0; i < 8; i += 2) {

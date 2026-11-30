@@ -1,7 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { MUSIC_STORAGE_KEY, parseMusicPreferences, ZenMusic, ZEN_LOOP_END, ZEN_LOOP_START } from "./src/zen-music";
 import { setupMusic } from "./src/music-settings";
-import { FakeDocument } from "./test-dom";
 
 function storage() {
   const values = new Map<string, string>();
@@ -201,36 +200,24 @@ test("invalid saved music preferences use defaults and storage failures allow se
   expect(music.message).toContain("session");
 });
 
-test("Audio controls apply and display saved music volume and mute", () => {
-  const document = new FakeDocument();
-  const original = globalThis.document;
-  Object.assign(globalThis, { document });
-  try {
-    const { music } = audio();
-    music.configure({ enabled: false, volume: 0.3 });
-    const sync = mock(() => {});
-    setupMusic(music, sync);
-    expect(document.querySelector("#music-enabled").checked).toBe(false);
-    expect(document.querySelector("#music-volume").value).toBe("30");
-    expect(document.querySelector("#music-volume-value").value).toBe("30%");
-    const volume = document.querySelector("#music-volume");
-    Object.defineProperty(volume, "valueAsNumber", { value: 75, configurable: true });
-    volume.dispatchEvent(new Event("input"));
-    expect(music.preferences.volume).toBe(0.75);
-    expect(volume.getAttribute("aria-valuetext")).toBe("75%");
-    Object.defineProperty(volume, "valueAsNumber", { value: 125 });
-    volume.dispatchEvent(new Event("input"));
-    expect(music.preferences.volume).toBe(1.5);
-    expect(volume.value).toBe("125");
-    expect(document.querySelector("#music-volume-value").value).toBe("150%");
-    expect(volume.getAttribute("aria-valuetext")).toBe("150%");
-    const enabled = document.querySelector("#music-enabled");
-    enabled.checked = true;
-    enabled.dispatchEvent(new Event("change"));
-    expect(music.preferences.enabled).toBe(true);
-    expect(sync).toHaveBeenCalledTimes(3);
-  } finally {
-    if (original) Object.assign(globalThis, { document: original });
-    else Reflect.deleteProperty(globalThis, "document");
-  }
+test("Audio controls observe saved music preferences and sync playback after edits", () => {
+  const { music, saved } = audio();
+  music.configure({ enabled: false, volume: 0.3 });
+  const render = mock(() => {});
+  const sync = mock(() => {});
+  const controls = setupMusic(music, render, sync);
+  expect(render).toHaveBeenLastCalledWith({ enabled: false, volume: 0.3, message: music.message });
+
+  controls.setVolume(1.5);
+  controls.setEnabled(true);
+  expect(render).toHaveBeenLastCalledWith({ enabled: true, volume: 1.5, message: music.message });
+  expect(parseMusicPreferences(saved.getItem(MUSIC_STORAGE_KEY))).toEqual({ enabled: true, volume: 1.5 });
+  expect(sync).toHaveBeenCalledTimes(2);
+
+  music.configure({ volume: 1.45 }, false);
+  expect(render).toHaveBeenLastCalledWith({ enabled: true, volume: 1.45, message: music.message });
+  controls.dispose();
+  render.mockClear();
+  music.configure({ enabled: false });
+  expect(render).not.toHaveBeenCalled();
 });

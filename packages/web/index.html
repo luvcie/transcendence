@@ -15,11 +15,58 @@
       * { box-sizing: border-box; }
       body { margin: 0; min-height: 100vh; background: #111; color: #eee; font-family: monospace; }
       main { width: min(1600px, 100%); margin: 0 auto; padding: 0 24px 16px; height: 100dvh; display: flex; flex-direction: column; }
-      .app-header { flex-shrink: 0; display: flex; align-items: center; gap: 28px; min-height: 64px; border-bottom: 1px solid #383838; }
+      .app-header { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-height: 64px; padding-block: 6px; border-bottom: 1px solid var(--ui-divider); }
       .brand { font-size: 22px; font-weight: bold; letter-spacing: -1px; }
-      .app-header nav { display: flex; gap: 6px; flex: 1; }
-      .app-header button { padding: 8px 14px; }
-      .app-header [aria-current=page] { color: #22d3ee; border-color: #22d3ee; background: #163036; }
+      .app-header nav, .app-utilities, .community-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+      .app-utilities { margin-inline-start: auto; justify-content: flex-end; gap: 10px; }
+      .app-header :is(button, summary) { min-height: 36px; padding: 8px 12px; overflow-wrap: anywhere; }
+      .app-header [aria-current=page] { color: var(--ui-accent); border-color: var(--ui-accent); background: #163036; }
+      .community-controls button:disabled {
+        max-width: 100%; opacity: 1; background: var(--ui-control); border-color: var(--ui-control-border); color: var(--ui-muted);
+      }
+      .community-controls .friends-button { display: grid; place-items: center; width: 36px; padding: 0; }
+      .planned-status { color: var(--ui-muted); font-size: 11px; }
+      .app-header .guest-menu-panel button:disabled { min-height: 0; padding: 0; opacity: 1; background: transparent; border: 0; color: var(--ui-muted); }
+      .guest-menu { position: relative; }
+      .guest-menu summary {
+        display: flex; align-items: center; gap: 8px; border: 1px solid var(--ui-control-border);
+        background: var(--ui-control); color: var(--ui-text);
+      }
+      .guest-menu summary:hover, .guest-menu[open] summary { background: var(--ui-control-hover); }
+      .guest-menu summary::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); margin-top: -3px; }
+      .guest-menu[open] summary::after { transform: rotate(225deg); margin-top: 3px; }
+      .guest-menu-panel {
+        position: absolute; z-index: 2; inset-block-start: calc(100% + 6px); inset-inline-end: 0;
+        display: grid; gap: 10px; justify-items: start; min-width: 120px; padding: 12px;
+        background: var(--ui-surface); border: 1px solid var(--ui-control-border);
+      }
+      @media (max-width: 480px) {
+        .app-header { column-gap: 4px; }
+        .app-header .brand { font-size: 18px; padding-inline: 0; }
+        .app-header nav { gap: 4px; margin-inline-start: auto; }
+        .app-header nav button { padding-inline: 7px; }
+        .app-utilities { flex-basis: 100%; justify-content: space-between; gap: 6px; }
+        .community-controls { gap: 4px; }
+        .community-controls button { padding-inline: 6px; }
+        .app-header .guest-menu summary { padding-inline: 9px; }
+        #nav-settings-button .settings-label { display: none; }
+        #nav-settings-button { display: grid; place-items: center; width: 44px; padding: 0; font-size: 20px; }
+      }
+      @media (max-width: 300px) {
+        .app-utilities { position: relative; }
+        .guest-menu { position: static; }
+        .guest-menu-panel { inset-inline: 0 auto; }
+      }
+      @media (pointer: coarse) {
+        .app-header :is(.brand, nav button, .community-controls button, #nav-settings-button, summary) {
+          min-width: 44px; min-height: 44px; touch-action: manipulation;
+        }
+      }
+      @media (forced-colors: active) {
+        .app-header [aria-current=page] { border-color: Highlight; color: LinkText; text-decoration: underline; }
+        .app-header :is(.community-controls, .guest-menu-panel) button:disabled { color: GrayText; }
+        .community-controls button:disabled { border-color: GrayText; }
+      }
       .view-heading { flex-shrink: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; padding: 14px 0; }
       .view-heading h1 { margin: 0; font-size: 18px; }
       #status { margin: 0; color: #aaa; font-size: 12px; overflow-wrap: anywhere; }
@@ -126,8 +173,8 @@
       .setting { border-top: 1px solid #383838; padding: 14px 0; }
       .setting label { display: block; margin-bottom: 6px; }
       .setting .inputs { display: flex; align-items: center; gap: 12px; }
-      input[type=range] { flex: 1; min-width: 60px; accent-color: #22d3ee; }
-      input[type=checkbox] { accent-color: #22d3ee; }
+      input[type=range] { flex: 1; min-width: 60px; }
+      :where(input[type=range], input[type=checkbox]) { accent-color: #22d3ee; }
       #volume-overlay { position: fixed; right: 1em; bottom: 1em; display: flex; gap: .4em; z-index: 3; color: #fff; font-size: 2em; line-height: 1.2; opacity: 1; transition: none; user-select: none; }
       #volume-overlay.fading { opacity: 0; transition: opacity 4s linear; }
       .volume-channel { width: 2em; }
@@ -259,8 +306,6 @@
       .match-active[data-layout=group] .garbage-meter { width: 5px; }
       @media (max-width: 700px) {
         main { padding: 0 12px 16px; }
-        .app-header { gap: 12px; flex-wrap: wrap; }
-        .app-header button { padding: 8px; }
         .brand { font-size: 20px; }
         #hold-button { padding: 8px 2px; font-size: 12px; }
         .online-workspace { grid-template-columns: 1fr; gap: 16px; margin-top: 16px; }
@@ -286,17 +331,17 @@
       :is(main[data-view=solo] .game-footer, #editor-play-hud) :is(.game-stats, .game-feedback) { gap: 4px 16px; }
       main[data-view=solo] .game-footer summary { padding: 4px 0; }
       #home-view, #emoji-view, #minolens-view { width: min(800px, 100%); margin: 0 auto; }
-      #home-view { padding: 64px 0 32px; }
+      main[data-view=home] { height: auto; min-height: 100dvh; }
+      #home-view {
+        display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 44px 0 32px;
+        /* Singleplayer heading and four cards, then the Tools heading and card. */
+        grid-template-rows: auto repeat(4, 1fr) auto 1fr;
+      }
       #emoji-view, #minolens-view { padding: 24px 0 32px; }
       main:is([data-view=home], [data-view=emoji], [data-view=minolens]) .view-heading { display: none; }
       .menu-label { color: #22d3ee; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
-      #home-title { margin: 0 0 20px; }
-      .mode-list { display: grid; gap: 12px; }
-      .mode-choice { display: grid; gap: 12px; width: 100%; text-align: left; padding: 22px 24px; background: #181818; border-color: #444; }
-      .mode-choice:not(:disabled):hover, .mode-choice:focus-visible { border-color: #22d3ee; }
-      .mode-name { display: flex; justify-content: space-between; gap: 16px; font-size: 20px; font-weight: bold; }
-      .mode-name > span { color: #22d3ee; }
-      .mode-description { line-height: 1.5; }
+      #home-title, #home-tools-title { margin: 0 0 8px; }
+      #home-tools-title { margin-top: 12px; }
       #emoji-title, #minolens-title { margin: 0; font-size: 20px; }
       .emoji-layout { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; align-items: flex-start; gap: 20px 24px; }
       .emoji-tools { flex: 1 1 260px; min-width: 0; max-width: 360px; }
@@ -514,10 +559,6 @@
       }
       @media (max-width: 663px) {
         main:is([data-view=emoji], [data-view=minolens]) { height: auto; min-height: 100dvh; padding-inline: 16px; }
-        main:is([data-view=emoji], [data-view=minolens]) .app-header { gap: 6px 12px; padding: 4px 0 8px; }
-        main:is([data-view=emoji], [data-view=minolens]) .app-header nav { order: 1; flex-basis: 100%; }
-        main:is([data-view=emoji], [data-view=minolens]) .app-header button { min-height: 44px; }
-        main:is([data-view=emoji], [data-view=minolens]) #nav-settings-button { margin-left: auto; }
         #emoji-view, #minolens-view { padding: 14px 0 20px; }
         #minolens-view { --board-height: 640px; --source-height: 65dvh; width: min(100%, 460px); }
         #minolens-title { font-size: 26px; }
@@ -611,15 +652,6 @@
         #emoji-colors-right { grid-area: colors-right; }
         #emoji-mirror { grid-area: colors-right; align-self: end; justify-self: center; }
       }
-      .mode-card { display: grid; }
-      .mode-card > * { grid-area: 1 / 1; }
-      .mode-card-back { position: relative; display: grid; gap: 12px; align-content: center; padding: 16px 24px; background: #181818; border: 1px solid #444; visibility: hidden; }
-      .mode-card-back label { justify-self: start; display: flex; align-items: center; gap: 8px; }
-      .mode-card-back input { accent-color: #22d3ee; }
-      .mode-card-return { position: absolute; top: 16px; right: 24px; color: #22d3ee; pointer-events: none; }
-      .mode-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-      .mode-card.flipped .mode-card-front { visibility: hidden; }
-      .mode-card.flipped .mode-card-back { visibility: visible; cursor: pointer; }
       #sprint-countdown:not([hidden]) { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; background: #0009; color: #22d3ee; font-size: clamp(32px, 8vw, 72px); font-weight: bold; }
       #game-view { position: relative; }
       #elapsed-time, #result-time, #replay-time { font-variant-numeric: tabular-nums; }
@@ -651,7 +683,6 @@
       #result-time { color: #22d3ee; font-size: clamp(28px, 5vw, 40px); margin: 20px 0; }
       @media (max-width: 480px), (max-height: 650px) {
         #home-view { padding: 24px 0; }
-        .mode-choice { padding: 18px; gap: 8px; }
       }
       @media (max-width: 959px), (pointer: coarse) {
         #emoji-view.playing #emoji-board { margin-inline: auto; }
@@ -752,15 +783,6 @@
         }
         @media (max-width: 480px) {
           main { --touch-board-reserve: 165px; }
-          main[data-view] .app-header { gap: 6px; min-height: 48px; padding: 0; flex-wrap: nowrap; }
-          main[data-view] .app-header .brand { flex: none; font-size: 18px; padding-inline: 0; }
-          main[data-view] .app-header nav { order: 0; flex: 1; min-width: 0; gap: 4px; }
-          main[data-view] .app-header button { min-height: 40px; padding: 6px 3px; }
-          .app-header nav button { font-size: clamp(11px, 3.3vw, 13px); white-space: nowrap; }
-          main[data-view] #nav-settings-button {
-            display: grid; place-items: center; flex: none; width: 40px; margin-left: 0; padding: 0; font-size: 20px;
-          }
-          #nav-settings-button .settings-label { display: none; }
           .match-active[data-layout=duel] .match-stage {
             --board: min(240px, calc((100cqw - 28px) / (2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / 2));
           }
@@ -1074,38 +1096,35 @@
     <main data-view="home">
       <header class="app-header">
         <button id="home-button" class="brand" aria-label="42tris home">42tris</button>
-        <nav aria-label="Play modes">
+        <nav aria-label="Game modes">
           <button id="solo-button" aria-current="page">Singleplayer</button>
           <button id="online-button" aria-current="false">Multiplayer</button>
         </nav>
-        <button id="nav-settings-button" aria-label="Settings"><span aria-hidden="true">⚙</span> <span class="settings-label">Settings</span></button>
+        <div class="app-utilities">
+          <div class="community-controls" role="group" aria-label="Community">
+            <button type="button" class="friends-button" disabled aria-label="Friends" aria-describedby="community-availability">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="9" cy="7" r="4" />
+                <path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2m6 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8" />
+              </svg>
+            </button>
+            <button type="button" disabled aria-describedby="community-availability">Leaderboards</button>
+            <span id="community-availability" hidden>Coming in a future release.</span>
+          </div>
+          <details class="guest-menu" id="guest-menu">
+            <summary>Guest</summary>
+            <div class="guest-menu-panel" role="group" aria-label="Guest account">
+              <span class="planned-status" id="account-planned">Planned</span>
+              <button type="button" disabled aria-describedby="account-planned">Profile</button>
+              <button type="button" disabled aria-describedby="account-planned">Sign in</button>
+              <button type="button" disabled aria-describedby="account-planned">Log out</button>
+            </div>
+          </details>
+          <button id="nav-settings-button" aria-label="Settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> <span class="settings-label">Settings</span></button>
+        </div>
       </header>
       <div class="view-heading"><h1 id="view-title" tabindex="-1">Choose your game</h1><p id="status"></p><span id="guest-name-editor" hidden><button type="button" data-edit-name aria-label="Edit guest name"><span data-current-name></span> <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button><form data-edit-form hidden><input name="name" aria-label="Guest name" maxlength="24" required autocomplete="nickname"><button type="submit">Save</button></form> <span>(you)</span></span></div>
-      <section id="home-view" hidden aria-labelledby="home-title">
-        <h2 id="home-title" class="menu-label" tabindex="-1">Singleplayer</h2>
-        <div class="mode-list" aria-label="Singleplayer modes">
-          <div class="mode-card" id="sprint-card">
-            <button class="mode-choice mode-card-front" id="sprint-card-front" aria-expanded="false" aria-controls="sprint-card-back"><span class="mode-name">Sprint 40L <span aria-hidden="true">→</span></span><span class="mode-description">Clear 40 lines.</span></button>
-            <div class="mode-card-back" id="sprint-card-back" inert aria-hidden="true">
-              <span class="mode-card-return" aria-hidden="true">←</span>
-              <label><input id="sprint-reset-finesse" type="checkbox" data-preference="resetOnFinesseFault"> Reset on finesse fault</label>
-              <label><input id="sprint-sound-finesse" type="checkbox" data-preference="soundOnFinesseFault"> Sound on finesse fault</label>
-              <div class="mode-card-actions"><button class="primary" data-mode="sprint" type="button">Play</button></div>
-            </div>
-          </div>
-          <button class="mode-choice" disabled><span class="mode-name">Blitz</span><span class="mode-description">Coming soon</span></button>
-          <button class="mode-choice" disabled><span class="mode-name">Marathon</span><span class="mode-description">Coming soon</span></button>
-          <div class="mode-card" id="zen-card">
-            <button class="mode-choice mode-card-front" id="zen-card-front" aria-expanded="false" aria-controls="zen-card-back"><span class="mode-name">Zen <span aria-hidden="true">→</span></span><span class="mode-description">Endless practice.</span></button>
-            <div class="mode-card-back" id="zen-card-back" inert aria-hidden="true">
-              <span class="mode-card-return" aria-hidden="true">←</span>
-              <label><input id="zen-sound-finesse" type="checkbox" data-preference="soundOnFinesseFault"> Sound on finesse fault</label>
-              <div class="mode-card-actions"><button class="primary" data-mode="zen" type="button">Play</button></div>
-            </div>
-          </div>
-          <button class="mode-choice" id="editor-button"><span class="mode-name">Tetorisu Editor <span aria-hidden="true">→</span></span><span class="mode-description">Draw boards and export GIFs.</span></button>
-        </div>
-      </section>
+      <div id="home-view" hidden></div>
       <section id="emoji-view" hidden aria-labelledby="emoji-title">
         <div class="emoji-layout">
           <div class="emoji-tools">
@@ -1441,20 +1460,7 @@
       </section>
       <section id="settings-audio" role="tabpanel" aria-labelledby="tab-audio" tabindex="0" hidden>
         <p class="hint">Scroll during gameplay to adjust volume. Hover a volume bar to change only that channel. Volume above 100% boosts the audio.</p>
-        <h2>Music</h2>
-        <label><input id="music-enabled" type="checkbox" checked aria-describedby="music-help"> Enable Zen music</label>
-        <p id="music-help" class="hint">Plays during Zen only. Music pauses with your game.</p>
-        <div class="setting">
-          <label for="music-volume">Music volume</label>
-          <div class="inputs"><input id="music-volume" type="range" min="0" max="150" step="1" value="50"><output id="music-volume-value" for="music-volume">50%</output></div>
-        </div>
-        <p id="music-note" class="hint" role="status"></p>
-        <h2>Sound effects</h2>
-        <label><input id="sounds-enabled" type="checkbox" checked> Enable sound effects</label>
-        <div class="setting">
-          <label for="sound-volume">Sound effects volume</label>
-          <div class="inputs"><input id="sound-volume" type="range" min="0" max="150" step="1" value="50"><output id="sound-volume-value" for="sound-volume">50%</output></div>
-        </div>
+        <div id="audio-settings"></div>
       </section>
       <div class="actions">
         <button id="settings-back">Back</button>
