@@ -5,7 +5,11 @@ It has a shared TypeScript game engine, singleplayer Zen and Sprint 40L, and
 server-authoritative multiplayer with competitive sets and online practice.
 
 The monorepo uses Bun workspaces, Elysia for HTTP and WebSockets, Eden for the typed
-client, and Vite with a Canvas 2D frontend.
+client, and Vite with a Canvas 2D game. The home chooser and Audio settings
+use Solid 2.0, Kobalte 2.0 alpha.5 and UnoCSS with the Wind4 preset.
+
+Accounts, stats and the remaining UI migration are planned. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Packages
 
@@ -14,6 +18,7 @@ client, and Vite with a Canvas 2D frontend.
 | [core](packages/core/) | Single-board gameplay, seeded pieces, handling, attacks, exact snapshots and Zen history. |
 | [match](packages/match/) | Deterministic multiplayer scheduling, garbage, rounds, scores and owner prediction. |
 | [protocol](packages/protocol/) | Runtime message schemas, shared transport types and the Eden client entry point. |
+| [replay](packages/replay/) | Sprint and competitive match recording, deterministic verification and playback. |
 | [server](packages/server/) | Guest sessions, rooms, authoritative matches, reconnect handling and production static serving. |
 | [web](packages/web/) | Browser input, prediction reconciliation, room UI, settings and Canvas rendering. |
 
@@ -35,14 +40,14 @@ Open `http://localhost:5173`. Vite proxies `/api` and `/ws` to the server at
 `127.0.0.1:3000`. Keep the default backend port when using this proxy, or update
 [the Vite configuration](packages/web/vite.config.ts) to match.
 
-The homepage offers Zen, Sprint 40L and Multiplayer. Use Multiplayer to create or
-join a room. Players ready up, acknowledge the initial state, and enter a shared
-countdown before play starts.
+The home chooser offers Zen and Sprint 40L. Use Multiplayer in the navigation to
+create or join a room. Players ready up, acknowledge the initial state, and enter
+a shared countdown before play starts.
 
 ## Singleplayer
 
 The logo and Singleplayer navigation open mode selection. No game runs on normal
-entry. Settings are unavailable during an unfinished Sprint. Invitation URLs (`?room=ABC234`)
+entry. Settings can be opened during Sprint and the clock keeps running. Invitation URLs (`?room=ABC234`)
 and reserved online sessions bypass the homepage and restore the online flow;
 invited players still need to ready up themselves.
 
