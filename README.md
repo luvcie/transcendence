@@ -5,7 +5,11 @@ It has a shared TypeScript game engine, singleplayer Zen and Sprint 40L, and
 server-authoritative multiplayer with competitive sets and online practice.
 
 The monorepo uses Bun workspaces, Elysia for HTTP and WebSockets, Eden for the typed
-client, and Vite with a Canvas 2D frontend.
+client, and Vite with a Canvas 2D game. The home chooser and Audio settings
+use Solid 2.0, Kobalte 2.0 alpha.5 and UnoCSS with the Wind4 preset.
+
+Accounts, stats and the remaining UI migration are planned. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Packages
 
@@ -14,6 +18,7 @@ client, and Vite with a Canvas 2D frontend.
 | [core](packages/core/) | Single-board gameplay, seeded pieces, handling, attacks, exact snapshots and Zen history. |
 | [match](packages/match/) | Deterministic multiplayer scheduling, garbage, rounds, scores and owner prediction. |
 | [protocol](packages/protocol/) | Runtime message schemas, shared transport types and the Eden client entry point. |
+| [replay](packages/replay/) | Sprint and competitive match recording, deterministic verification and playback. |
 | [server](packages/server/) | Guest sessions, rooms, authoritative matches, reconnect handling and production static serving. |
 | [web](packages/web/) | Browser input, prediction reconciliation, room UI, settings and Canvas rendering. |
 
@@ -35,14 +40,14 @@ Open `http://localhost:5173`. Vite proxies `/api` and `/ws` to the server at
 `127.0.0.1:3000`. Keep the default backend port when using this proxy, or update
 [the Vite configuration](packages/web/vite.config.ts) to match.
 
-The homepage offers Zen, Sprint 40L and Multiplayer. Use Multiplayer to create or
-join a room. Players ready up, acknowledge the initial state, and enter a shared
-countdown before play starts.
+The home chooser offers Zen and Sprint 40L. Use Multiplayer in the navigation to
+create or join a room. Players ready up, acknowledge the initial state, and enter
+a shared countdown before play starts.
 
 ## Singleplayer
 
 The logo and Singleplayer navigation open mode selection. No game runs on normal
-entry. Settings are unavailable during an unfinished Sprint. Invitation URLs (`?room=ABC234`)
+entry. Settings can be opened during Sprint and the clock keeps running. Invitation URLs (`?room=ABC234`)
 and reserved online sessions bypass the homepage and restore the online flow;
 invited players still need to ready up themselves.
 
@@ -100,6 +105,20 @@ connections are accepted. Cross-origin development defaults allow
 Tests require permission to bind loopback sockets. The [Dockerfile](Dockerfile)
 builds and starts the same application with `HOST=0.0.0.0`; [fly.toml](fly.toml)
 contains the Fly.io service configuration.
+
+The chooser and Audio browser tests use Node.js 22.12 or newer and headless
+Chromium. From the repository root after `bun install --frozen-lockfile`:
+
+```sh
+bun run --cwd packages/web playwright install --only-shell chromium
+bun run test:browser
+```
+
+The browser suite builds the web app and starts Vite preview on
+`127.0.0.1:4173`. It runs separately from the package tests and needs no API
+server. Linux hosts may also need the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies).
+To use an installed Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path
+when running `bun run test:browser`.
 
 ## Multiplayer architecture
 

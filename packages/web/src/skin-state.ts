@@ -7,8 +7,9 @@ import { updatePreferences, withPreferenceLock } from "./preference-storage";
 
 export class SkinState {
   preferences: SkinPreferences = { active: "classic", customs: [] };
-  loaded?: LoadedSkin;
   message = "Skins are saved on this device.";
+  private activeSkin?: LoadedSkin;
+  private loadedListeners = new Set<() => void>();
   private revision = 0;
   private addRevision = 0;
   private pendingUrl?: string;
@@ -25,6 +26,17 @@ export class SkinState {
       void this.pruneFiles();
     }
     catch { this.message = "Saved skins could not be loaded. Using Classic."; }
+  }
+  get loaded() { return this.activeSkin; }
+  subscribeLoaded(listener: () => void) {
+    this.loadedListeners.add(listener);
+    return () => { this.loadedListeners.delete(listener); };
+  }
+  private setLoaded(skin?: LoadedSkin) {
+    if (skin === this.activeSkin) return;
+    releaseSkinTiles(this.activeSkin);
+    this.activeSkin = skin;
+    for (const listener of this.loadedListeners) listener();
   }
   private forgetUnsaved(url: string) {
     if (url === this.pendingUrl || this.preferences.customs.includes(url)) return false;
@@ -52,14 +64,13 @@ export class SkinState {
     const revision = ++this.revision;
     this.cancelPendingAdd();
     this.preferences = { ...this.preferences, active: def.id };
-    releaseSkinTiles(this.loaded);
-    this.loaded = undefined;
+    this.setLoaded(undefined);
     const saving = change && withPreferenceLock(SKIN_STORAGE_KEY, () => { this.save(change); });
     if (saving) await saving;
     if (revision !== this.revision) return;
     try {
       const loaded = await this.load(def);
-      if (revision === this.revision) this.loaded = loaded;
+      if (revision === this.revision) this.setLoaded(loaded);
     } catch (error) {
       if (revision === this.revision) this.message = `${(error as Error).message} Using Classic colors; select again to retry.`;
     }
@@ -85,8 +96,7 @@ export class SkinState {
             return { active: `custom:${preferences.customs.length}`, customs: [...preferences.customs, url] };
           });
           ++this.revision;
-          releaseSkinTiles(this.loaded);
-          this.loaded = loaded && { ...loaded, def: resolveSkin(this.preferences) };
+          this.setLoaded(loaded && { ...loaded, def: resolveSkin(this.preferences) });
           return true;
         });
       }));

@@ -3,101 +3,61 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_HANDLING, Input } from "@42tris/core";
 import { mountGameplayInput } from "./src/gameplay-input";
 import { DEFAULT_KEYBINDS } from "./src/keybinds";
-import { SprintCountdown, mountModeCard } from "./src/sprint-training";
+import { createHomePreferences, type HomeOptions } from "./src/home-contract";
+import { SprintCountdown } from "./src/sprint-training";
 import { startSprintRecording } from "./src/sprint-recording";
-import { FakeDocument } from "./test-dom";
 
-function modeCard(mode: "sprint" | "zen") {
-  const doc = new FakeDocument();
-  const card = doc.querySelector(`#${mode}-card`);
-  card.classList = { ...card.classList, toggle: (name: string, enabled: boolean) => {
-    if (enabled) card.classes.add(name); else card.classes.delete(name);
-  } } as typeof card.classList;
-  const sound = doc.querySelector(`#${mode}-sound-finesse`);
-  sound.dataset.preference = "soundOnFinesseFault";
-  const reset = doc.querySelector("#sprint-reset-finesse");
-  reset.dataset.preference = "resetOnFinesseFault";
-  const checkboxes = mode === "sprint" ? [reset, sound] : [sound];
-  Object.assign(doc.querySelector(`#${mode}-card-back`), { querySelectorAll: () => checkboxes });
-  return { doc, card, sound, reset, checkboxes };
-}
-
-test.each(["sprint", "zen"] as const)("%s card changes faces, restores focus and persists only an explicit true", mode => {
-  const { doc, card, sound, checkboxes } = modeCard(mode);
-  const key = `42tris.${mode}.soundOnFinesseFault`;
-  const values = new Map([[key, "1"]]);
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } as Storage;
-  mountModeCard(doc as unknown as Document, mode, () => storage);
-  const front = doc.querySelector(`#${mode}-card-front`);
-  const back = doc.querySelector(`#${mode}-card-back`);
-  expect(sound.checked).toBe(false);
-  front.dispatchEvent(new Event("click"));
-  expect(card.classes.has("flipped")).toBe(true);
-  expect((front as unknown as HTMLElement).inert).toBe(true);
-  expect((back as unknown as HTMLElement).inert).toBe(false);
-  expect(front.getAttribute("aria-expanded")).toBe("true");
-  expect(doc.focused).toBe(checkboxes[0]);
-  sound.checked = true;
-  sound.dispatchEvent(new Event("change"));
-  const panelClick = (interactive: boolean) => {
-    const target = { closest: () => interactive ? front : null };
-    back.dispatchEvent(Object.defineProperty(new Event("click"), "target", { value: target }));
-  };
-  panelClick(true);
-  expect(card.classes.has("flipped")).toBe(true);
-  panelClick(false);
-  expect(card.classes.has("flipped")).toBe(false);
-  expect((back as unknown as HTMLElement).inert).toBe(true);
-  expect(doc.focused).toBe(front);
-  expect(front.getAttribute("aria-expanded")).toBe("false");
-  expect(back.getAttribute("aria-hidden")).toBe("true");
-  front.dispatchEvent(new Event("click"));
-  expect(sound.checked).toBe(true);
-  back.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
-  expect(card.classes.has("flipped")).toBe(false);
-  expect(doc.focused).toBe(front);
-  const restored = modeCard(mode);
-  mountModeCard(restored.doc as unknown as Document, mode, () => storage);
-  expect(restored.sound.checked).toBe(true);
-  sound.checked = false;
-  sound.dispatchEvent(new Event("change"));
-  expect(values.get(key)).toBe("false");
-});
-
-test("mode cards start with inert backs; only Sprint offers reset on fault", () => {
+test("the static home host is empty and mode card styles have no animation", () => {
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-  expect(html).toMatch(/id="sprint-card-back" inert aria-hidden="true"/);
-  expect(html).toMatch(/data-mode="sprint" type="button">Play<\/button>/);
-  expect(html).toMatch(/id="zen-card-back" inert aria-hidden="true"/);
-  expect(html).toMatch(/data-mode="zen" type="button">Play<\/button>/);
-  expect(html).not.toMatch(/id="(?:sprint|zen)-back"/);
-  expect(html).not.toContain('id="zen-reset-finesse"');
+  expect(html).toMatch(/<div id="home-view" hidden>\s*<\/div>/);
   expect(html).not.toMatch(/\.mode-card[^{}]*\{[^}]*(?:transition|animation|transform):/);
 });
 
-test("sound preferences are independent of mode and Sprint reset", () => {
-  const values = new Map([["42tris.sprint.resetOnFinesseFault", "true"], ["42tris.zen.soundOnFinesseFault", "true"]]);
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } as Storage;
-  const sprint = modeCard("sprint"), zen = modeCard("zen");
-  mountModeCard(sprint.doc as unknown as Document, "sprint", () => storage);
-  mountModeCard(zen.doc as unknown as Document, "zen", () => storage);
-  expect(sprint.reset.checked).toBe(true);
-  expect(sprint.sound.checked).toBe(false);
-  expect(zen.sound.checked).toBe(true);
-  sprint.sound.checked = true;
-  sprint.sound.dispatchEvent(new Event("change"));
-  expect(values.get("42tris.sprint.soundOnFinesseFault")).toBe("true");
+test("home preferences read and persist each option independently", () => {
+  const values = new Map([
+    ["42tris.sprint.resetOnFinesseFault", "true"],
+    ["42tris.sprint.soundOnFinesseFault", "1"],
+    ["42tris.zen.soundOnFinesseFault", "true"],
+  ]);
+  const storage = () => ({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  });
+  const preferences = createHomePreferences(storage);
+  expect(preferences.getSnapshot()).toEqual({
+    sprint: { resetOnFinesseFault: true, soundOnFinesseFault: false },
+    zen: { soundOnFinesseFault: true },
+  });
+
+  preferences.setOption({ mode: "sprint", option: "soundOnFinesseFault", checked: true });
+  preferences.setOption({ mode: "zen", option: "soundOnFinesseFault", checked: false });
   expect(values.get("42tris.sprint.resetOnFinesseFault")).toBe("true");
+  expect(values.get("42tris.sprint.soundOnFinesseFault")).toBe("true");
+  expect(values.get("42tris.zen.soundOnFinesseFault")).toBe("false");
+  expect(createHomePreferences(storage).getSnapshot()).toEqual(preferences.getSnapshot());
 });
 
-test.each(["sprint", "zen"] as const)("blocked storage defaults %s options off and still allows changes", mode => {
-  const { doc, checkboxes } = modeCard(mode);
-  mountModeCard(doc as unknown as Document, mode, () => { throw new Error("blocked"); });
-  for (const checkbox of checkboxes) {
-    expect(checkbox.checked).toBe(false);
-    checkbox.checked = true;
-    expect(() => checkbox.dispatchEvent(new Event("change"))).not.toThrow();
-  }
+test("home preferences publish changes with blocked storage until unsubscribed", () => {
+  const preferences = createHomePreferences(() => { throw new Error("blocked"); });
+  const snapshots: HomeOptions[] = [];
+  const unsubscribe = preferences.subscribe(snapshot => snapshots.push(snapshot));
+  expect(preferences.getSnapshot()).toEqual({
+    sprint: { resetOnFinesseFault: false, soundOnFinesseFault: false },
+    zen: { soundOnFinesseFault: false },
+  });
+  expect(snapshots).toHaveLength(0);
+
+  const change = { mode: "sprint", option: "resetOnFinesseFault", checked: true } as const;
+  preferences.setOption(change);
+  preferences.setOption(change);
+  expect(snapshots).toEqual([preferences.getSnapshot()]);
+  expect(preferences.getSnapshot().sprint.resetOnFinesseFault).toBe(true);
+
+  unsubscribe();
+  preferences.setOption({ ...change, checked: false });
+  expect(preferences.getSnapshot().sprint.resetOnFinesseFault).toBe(false);
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0].sprint.resetOnFinesseFault).toBe(true);
 });
 
 test("countdown follows the frame clock and cancellation is final", () => {

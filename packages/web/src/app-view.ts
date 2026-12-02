@@ -1,4 +1,5 @@
 import type { RoomState } from "@42tris/protocol";
+import type { MountedHomeScreen } from "./home-contract";
 
 export const toolPaths = { emoji: "/tetorisueditor", minolens: "/minolens" };
 export type ToolView = keyof typeof toolPaths;
@@ -30,14 +31,26 @@ export function hasGameView(view: AppView): boolean {
   return view !== "home" && view !== "emoji" && view !== "minolens" && view !== "lobby" && view !== "waiting" && view !== "matchReplay";
 }
 
-export function mountAppView(document: Document) {
+export function mountAppView(document: Document, mountHome?: (host: HTMLElement) => MountedHomeScreen) {
   const main = document.querySelector<HTMLElement>("main")!;
   const title = document.querySelector<HTMLElement>("#view-title")!;
   const game = document.querySelector<HTMLElement>("#game-view")!;
   const online = document.querySelector<HTMLElement>("#online")!;
   const soloButton = document.querySelector("#solo-button")!;
   let current: AppView | undefined;
-  return (view: AppView) => {
+  let homeScreen: MountedHomeScreen | undefined;
+
+  function focusHome() {
+    if (mountHome) homeScreen?.focusHeading();
+    else document.querySelector<HTMLElement>("#home-title")!.focus({ preventScroll: true });
+  }
+
+  function disposeHome() {
+    homeScreen?.dispose();
+    homeScreen = undefined;
+  }
+
+  function showView(view: AppView) {
     if (current === view) return;
     const tool = view === "emoji" || view === "minolens";
     if ((current === "emoji" || current === "minolens") && !tool) document.defaultView?.history.replaceState(null, "", "/");
@@ -48,18 +61,23 @@ export function mountAppView(document: Document) {
     title.textContent = titles[view];
     document.title = view === "minolens" ? `${titles[view]} | Tetorisu Editor` : "42tris";
     game.hidden = !hasGameView(view);
-    const singleplayer = view === "solo" || view === "home" || tool || view === "sprintReplay";
-    online.hidden = singleplayer || view === "matchReplay";
-    document.querySelector<HTMLElement>("#home-view")!.hidden = view !== "home";
+    const singleplayer = view === "solo" || view === "home" || view === "sprintReplay";
+    online.hidden = singleplayer || tool || view === "matchReplay";
+    const home = document.querySelector<HTMLElement>("#home-view")!;
+    home.hidden = view !== "home";
     document.querySelector<HTMLElement>("#emoji-view")!.hidden = view !== "emoji";
     document.querySelector<HTMLElement>("#minolens-view")!.hidden = view !== "minolens";
     soloButton.setAttribute("aria-current", singleplayer ? "page" : "false");
-    document.querySelector("#online-button")!.setAttribute("aria-current", singleplayer ? "false" : "page");
+    document.querySelector("#online-button")!.setAttribute("aria-current", singleplayer || tool ? "false" : "page");
+    if (view === "home") homeScreen = mountHome?.(home);
+    else disposeHome();
     if (!document.querySelector("dialog[open]")) {
-      const heading = view === "home" || tool ? `#${view}-title` : "#view-title";
-      document.querySelector<HTMLElement>(heading)!.focus({ preventScroll: true });
+      if (view === "home") focusHome();
+      else document.querySelector<HTMLElement>(tool ? `#${view}-title` : "#view-title")!.focus({ preventScroll: true });
     }
-  };
+  }
+
+  return Object.assign(showView, { focusHome, disposeHome });
 }
 
 export function initialView(url: string, hasResume: boolean): "home" | "lobby" | ToolView {

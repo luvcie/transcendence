@@ -1,20 +1,19 @@
-import type { ZenMusic } from "./zen-music";
-import { levelToVolume, volumeToLevel } from "./audio-volume";
+import type { MusicPreferences, ZenMusic } from "./zen-music";
 
-export function setupMusic(music: ZenMusic, sync: () => void) {
-  const enabled = document.querySelector<HTMLInputElement>("#music-enabled")!;
-  const volume = document.querySelector<HTMLInputElement>("#music-volume")!;
-  const output = document.querySelector<HTMLOutputElement>("#music-volume-value")!;
-  const note = document.querySelector<HTMLElement>("#music-note")!;
+export function setupMusic(
+  music: ZenMusic,
+  render: (snapshot: MusicPreferences & { message: string }) => void,
+  sync: () => void,
+) {
   function refresh() {
-    enabled.checked = music.preferences.enabled;
-    volume.value = String(Math.round(volumeToLevel(music.preferences.volume) * 100));
-    output.value = `${Math.round(music.preferences.volume * 100)}%`;
-    volume.setAttribute("aria-valuetext", output.value);
-    note.textContent = music.message;
+    render({ ...music.preferences, message: music.message });
   }
+
   music.changed = refresh;
-  enabled.addEventListener("change", () => { music.configure({ enabled: enabled.checked }); sync(); });
-  volume.addEventListener("input", () => { music.configure({ volume: levelToVolume(volume.valueAsNumber / 100) }); sync(); });
   refresh();
+  return {
+    setEnabled(enabled: boolean) { music.configure({ enabled }); sync(); },
+    setVolume(volume: number) { music.configure({ volume }); sync(); },
+    dispose() { music.changed = () => {}; },
+  };
 }

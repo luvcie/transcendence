@@ -20,6 +20,8 @@ configuration and ordered inputs while the server decides which inputs are accep
   with a type-only reference to the server's `App`; it does not import server runtime
   code into the browser. Nested Match checkpoints are trusted simulation output,
   not a complete arbitrary-JSON validation schema.
+- **[replay](../packages/replay/)** records, verifies and plays back Sprint attempts
+  and competitive sets using the shared game and match simulations.
 - **[server](../packages/server/)** connects Elysia WebSockets to rooms and live Match
   instances. It owns guest credentials, input admission and acknowledgements, room
   phases, wall-clock scheduling, reconnect policy and checkpoints. In production it
@@ -54,8 +56,8 @@ clock, excluding pauses, rather than the committed Match frame. Inputs below the
 committed frame are still rejected, and each seat retains its 128-input pending
 cap. Accepted future inputs wait in Match's queue until server-paced advancement
 processes their stamped frame; they never execute early or advance the clock.
-Default clients use no additional lead. N3-B will introduce optional client-side
-lead; deploy this server allowance before enabling N3-B in production.
+Clients default to zero additional lead. The `diagnostics` URL parameter enables
+opt-in experiments with a numeric `lead` or `lead=auto` on compatible servers.
 
 Preparation and a three-second countdown gate starts and reconnect resumes. During
 an active-room disconnect, the server freezes the whole simulation, releases controls
@@ -114,32 +116,124 @@ are intentional contracts that contributors need to preserve.
 
 `web/src/app-view.ts` selects the homepage, local gameplay or current room phase.
 Normal entry creates no Game. Invitation links and reserved sessions enter online
-play directly. The homepage doubles as singleplayer mode selection; its mode list
-can grow without adding navigation tabs. Lobby and waiting views hide gameplay.
-Preparation, countdown, play,
+play directly. The homepage places Tetorisu Editor in a Tools section under the
+singleplayer chooser. The editor and Minolens keep their direct URLs. An online
+room stays connected when the player moves to the chooser or opens the editor.
+The header's Guest disclosure and disabled community controls show planned
+account and social entry points. Online guest names still come from the session.
+Lobby and waiting views hide gameplay. Preparation, countdown, play,
 reconnection and results retain the board stage. A lost socket keeps the last
 checkpoint visible until the server supplies a replacement or ends the match.
 
 `online-view.ts` keeps scores and next-round or rematch actions above gameplay.
-The same player list and room settings nodes appear
-inline while waiting and in a Room details dialog during a match. Only the host
+The same player list and room settings nodes appear inline while waiting and in
+a Room details dialog during a match. Only the host
 can edit room settings, while waiting or after a set. Forms retain their values
-and listeners when moved into the dialog. Opening the homepage keeps the online
-session alive, even across room phase changes. Starting a local mode waits for the server's leave acknowledgement before
-destroying the online session; active matches retain the existing forfeit prompt.
+and listeners when moved into the dialog. Opening the homepage or editor keeps
+the online session alive, even across room phase changes. Starting a local mode
+waits for the server's leave acknowledgement before destroying the online session;
+active matches retain the existing forfeit prompt.
 Leaving an active local game asks for confirmation. Zen pauses during the prompt;
 Sprint continues running.
 
 View changes update the navigation and focus the view heading, unless a menu is
 open. Native controls retain their keyboard behavior. Closing a gameplay dialog
 returns focus to the game. Menus and focus loss release online controls without
-pausing the session; Zen pauses, while settings are unavailable during Sprint. CSS sizes boards from the remaining
-gameplay area, preserving equal duel boards and a larger local board in groups.
+pausing the session. Zen pauses, and Sprint keeps running when Settings opens.
+CSS sizes boards from the remaining gameplay area, preserving equal duel boards
+and a larger local board in groups.
 
 See [core rules](../packages/core/RULES.md) for attacks, lock checkpoints and exact
 restoration, and [match rules](../packages/match/RULES.md) for scheduling, garbage,
 practice semantics, transport behavior and compatibility limits. The implementation
 and existing package tests are the authority when these documents disagree.
+
+## Frontend framework and database
+
+The singleplayer mode select and Audio settings use Solid 2.0 on Vite. Elysia is
+the only server. The plan is to build new screens such as accounts, profiles and
+leaderboards in Solid 2.0 and migrate existing screens over time. The game views,
+editor and Minolens use vanilla TypeScript.
+
+Game, Session, SoundPlayer and SkinState remain the source of truth. Add an adapter
+only where a component reads live state. Subscribe through the class's own events
+or callbacks and expose the state the screen reads. Each DOM element has one owner.
+The shell manages each Solid container and its visibility. The chooser mounts when
+the home view opens and unmounts when it closes. Audio mounts during app setup and
+unmounts with the app. Shared actions and state use TypeScript contracts.
+[Chooser contract](../packages/web/src/home-contract.ts)
+
+The chooser draws the T for Marathon+, the straight I for Sprint 40L, the
+zigzag Z for Blitz, and the square O for Zen. The pieces are decorative.
+`SkinState` publishes loaded-skin changes after selection or a successful custom
+add. The chooser draws a static preview with the existing tile renderer and
+connection masks. It uses Classic colors while loading or if the selected
+sheet fails. The Solid component subscribes after mount and releases both its
+skin and resolution subscriptions on disposal.
+[`onSettled`](https://docs.solidjs.com/reference/solid-js/lifecycle-actions/on-settled/)
+
+The home chooser is the first Solid screen. The pinned Solid Vite plugin supports
+Vite 8 and 9. Keep Vite and the Solid packages pinned to exact versions during the
+migration. `bun run check` type-checks TSX. The existing `bun test` setup covers the
+shared contract, package logic and extraction of control state styles.
+`bun run test:browser` exercises the built chooser and Audio controls in Chromium.
+[Browser test setup](../README.md#checks-and-production)
+
+Kobalte 2.0 supplies the chooser's Cards, Buttons, Checkboxes and back-button
+Tooltips, and the Audio panel's Switches. The shared controls wrap native buttons
+and checkboxes and expose the Audio toggles as switches. Use Kobalte's label,
+description and state APIs for compound fields. Icon buttons get an accessible
+name even when their tooltip is closed. For a chooser disclosure, make the inactive
+face inert and move focus when the active face changes. [Shared controls](../packages/web/src/ui)
+
+Keep Kobalte 2.0 pinned to `2.0.0-alpha.5`. The [public docs](https://kobalte.dev/docs/core/overview/introduction)
+cover Kobalte 2.0; check the release's source and shipped declarations for the
+exact alpha API. Rerun keyboard, accessibility tree and development diagnostics
+checks when upgrading. [Alpha.5 release and source](https://github.com/kobaltedev/kobalte/releases/tag/%40kobalte%2Fcore%402.0.0-alpha.5)
+
+- Audio uses a shared native range field. In Chromium with the pinned alpha,
+  Kobalte Slider stayed at its initial value after keyboard or pointer changes,
+  including with an uncontrolled slider. Its documented Thumb and Input anatomy
+  also exposed two slider nodes per field. The native range supplies one control
+  and sets `aria-valuetext` to the actual volume percentage, including boost. [Slider source](https://github.com/kobaltedev/kobalte/tree/e336494b8c2cffa4862eaac1673f54e133338d4e/packages/core/src/slider)
+- Settings and game menus use native `<dialog>`. A modal Kobalte Dialog opened
+  with alpha.5 ignored Escape and outside clicks in Chromium. Settings uses
+  `showModal()` and the application's existing Escape, backdrop and focus-return
+  handling. [Kobalte issue #755](https://github.com/kobaltedev/kobalte/issues/755)
+- Existing discrete choices use native `<select>`. Standalone Kobalte Select
+  supported keyboard selection in Chromium, with a Solid development diagnostic
+  on selection. A portalled Select nested in the alpha's modal Dialog opened,
+  but the dialog hid its option list from the accessibility tree. [Kobalte issue #766](https://github.com/kobaltedev/kobalte/issues/766)
+
+The shared CSS theme defines semantic `--ui-*` values at the root so controls
+and portalled popups inherit the same defaults. Wind4 maps those values to named
+`u-` color utilities and enables on-demand theme variables and the preset's
+utility property defaults. The `u-` prefix makes utilities opt-in across mount
+points. The global reset stays off to preserve native controls and the legacy
+layout. [CSS theme](../packages/web/src/ui/theme.css), [Wind4 configuration](../packages/web/uno.config.ts), [Wind4 documentation](https://unocss.dev/presets/wind4)
+
+Use complete utility tokens in TSX and Solid's `class` array when forwarding a
+caller's class. Use Kobalte's presence attributes for component state, such as
+`data-[checked]` for switch alignment. The chooser derives face visibility from
+the same `inert` attribute that prevents interaction with the inactive face.
+Control CSS handles button variants, focus on the switch's hidden input,
+coarse-pointer targets and forced colors.
+[Control styles](../packages/web/src/ui/controls.css), [Solid class reference](https://docs.solidjs.com/reference/solid-web/jsx-properties/class/), [UnoCSS extraction](https://unocss.dev/guide/extracting)
+
+The plan is to add accounts and stats with SQLite, Drizzle ORM and `bun:sqlite`
+in a new `packages/db`, with Drizzle pinned to an exact version. Authentication
+will use an HttpOnly session cookie backed by a sessions table. The WebSocket
+upgrade already checks the Origin. The plan is to store server-verified match
+results, never client claims. The server has no durable storage today.
+
+Fly is configured with `cdg` as the primary region and HTTPS enforcement. The
+repository also has a manual Antideploy workflow. Fly has no database mount in the
+current configuration, and persistence on Antideploy still needs verification. A
+Fly volume would retain the database across restarts and deploys. It attaches to
+one machine, and replication is the application's responsibility. Before real
+accounts go live, the team picks an authoritative backend to own the database.
+The planned `docker compose` setup will use a named volume. Schema and migrations
+in `packages/db` can proceed independently. [Fly volumes](https://fly.io/volumes/)
 
 ## Singleplayer modes and Sprint timing
 
@@ -163,10 +257,10 @@ if the following spawn also tops out. No render timestamp becomes the recorded
 completion time. Results copy statistics and finesse and remain frozen until an
 explicit retry creates a fresh controller and seed.
 
-Both local modes retain the practice lock profile. No engine timing or multiplayer
-scheduling contract changes. This attempt-relative input/event timeline and fresh
-configuration are suitable inputs for future replay recording; recording, result
-persistence and leaderboard validation are not implemented.
+Both local modes retain the practice lock profile. Sprint records attempts from
+this timeline and initial configuration, verifies the recording and offers playback
+for the completed attempt in memory. Result persistence and leaderboard validation
+remain planned.
 
 Zen automatically restarts after top-out using a new deterministic seed. The
 controller retains that board for undo until the replacement's first placement;
@@ -175,7 +269,7 @@ Explicit restart and mode changes discard both histories. Sprint creates neither
 practice history nor a previous-board reference, and its controller rejects undo
 before calling core.
 
-### Competitive replay retrieval (M3-B1)
+## Competitive replay retrieval
 
 `GET /api/rooms/:code/replay` accepts `Authorization: Bearer <resumeToken>`.
 Use the token from the WebSocket `welcome` message (the browser session stores it
@@ -221,17 +315,10 @@ room cleanup drops it after 60 seconds empty or 15 minutes idle in a result/lobb
 phase. Requests enforce those same room expiry conditions even before the next
 scheduler tick. No retrieval extends room or session lifetime.
 
-M3-B2 should issue this GET from the browser and pass a successful JSON body to
-`MatchPlayback.create`. It can request again on demand after a pending response;
-M3-B1 adds no polling or broadcast infrastructure and no viewer UI. If the browser
-uses a separate development origin, use its existing same-origin `/api` proxy;
-this endpoint does not enable cross-origin credential access.
-
-For original appearance, capture a detached, immutable map of
-`playerId -> selected built-in skin ID` in the non-resume branch of
-`Rooms.prepare`, alongside the initial Match roster and before any later skin
-changes or reconnects. Key it by that exact roster, retain it with that set's
-artifact, authorize it identically, and replace/drop it with the recorder. Do not
-read mutable Seat skins at retrieval time. This presentation metadata belongs
-outside MatchState, replay journals and replay digests. Capturing and returning
-it is deferred to M3-B2.
+The browser requests the replay on demand and passes the verified match data to
+`MatchPlayback.create`. It uses the same-origin `/api` proxy during Vite development.
+`GET /api/rooms/:code/replay/appearance` uses the same authorization and status
+codes. It returns the match ID and the roster's names and skin IDs captured in the
+non-resume branch of `Rooms.prepare`. The viewer checks that the match ID matches
+the replay before using this metadata. Presentation metadata stays outside
+MatchState, replay journals and replay digests.

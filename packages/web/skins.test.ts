@@ -228,6 +228,34 @@ describe("image loader", () => {
 });
 
 describe("selection and persistence races", () => {
+  test("loaded-skin subscribers see fallback and committed custom selections until disposed", async () => {
+    const slow = deferred<LoadedSkin | undefined>();
+    const state = new SkinState(storage, async def => {
+      if (def.id === "tetrio") return slow.promise;
+      if (def.id === "ppt") throw new Error("offline");
+      if (def.url) return loaded(def);
+    });
+    await state.select("four", false);
+    const selections: (string | undefined)[] = [];
+    const unsubscribe = state.subscribeLoaded(() => selections.push(state.loaded?.def.id));
+
+    const pending = state.select("tetrio", false);
+    expect(selections).toEqual([undefined]);
+    expect(await state.add(a)).toBe(true);
+    slow.resolve(loaded());
+    await pending;
+    expect(selections).toEqual([undefined, "custom:0"]);
+    expect(state.loaded?.def.url).toBe(a);
+
+    await state.select("ppt", false);
+    expect(state.loaded).toBeUndefined();
+    expect(selections).toEqual([undefined, "custom:0", undefined]);
+    unsubscribe();
+    await state.select("custom:0", false);
+    expect(state.loaded?.def.url).toBe(a);
+    expect(selections).toHaveLength(3);
+  });
+
   test("restores custom images from disk and removes only the deleted URL", async () => {
     const cache = fakeFileCache(), store = storage();
     const fetch = spyOn(globalThis, "fetch").mockImplementation(async () => new Response("png", { headers: { "Content-Type": "image/png" } }));
