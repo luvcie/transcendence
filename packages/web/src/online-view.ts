@@ -148,17 +148,18 @@ export function mountOnline(root: HTMLElement, options: {
   click("[data-retry]", () => session.retry());
   click("[data-detail-retry]", () => session.retry());
   click("[data-guest]", () => session.anotherGuest());
-  const leave = (local = false) => {
+  const leave = (local = false): boolean => {
     if (session.room && ["playing", "paused", "countdown", "preparing", "roundResult"].includes(session.room.phase)
-      && !confirm(session.room.options.mode === "competitive" ? "Leave this set? This counts as a forfeit." : "Leave this practice session?")) return;
+      && !confirm(session.room.options.mode === "competitive" ? "Leave this set? This counts as a forfeit." : "Leave this practice session?")) return false;
     session.release();
     if (session.room) {
-      if (!session.connected) { session.status = "Reconnect before leaving your reserved seat."; return; }
+      if (!session.connected) { session.status = "Reconnect before leaving your reserved seat."; return false; }
       returnLocal = local;
       session.send({ type: "leave" });
-      return;
+      return true;
     }
     if (local) options.local();
+    return true;
   };
   click("[data-leave]", () => leave());
   const toggleReady = () => session.send({ type: "ready", ready: !session.room?.players.find(p => p.playerId === session.playerId)?.ready, handling: options.handling() });

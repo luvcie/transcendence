@@ -13,6 +13,7 @@
     "@42tris/match": "workspace:*",
     "@42tris/protocol": "workspace:*",
     "@42tris/replay": "workspace:*",
+    "@babylonjs/core": "9.38.1",
     "@kobalte/core": "2.0.0-alpha.5",
     "@solidjs/web": "2.0.4",
     "gifski-wasm": "^2.2.0",

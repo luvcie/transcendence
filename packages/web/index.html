@@ -334,9 +334,31 @@
       main[data-view=home] { height: auto; min-height: 100dvh; }
       #home-view {
         display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 44px 0 32px;
-        /* Singleplayer heading and four cards, then the Tools heading and card. */
-        grid-template-rows: auto repeat(4, 1fr) auto 1fr;
+        grid-template-rows: auto repeat(5, 1fr) auto 1fr;
       }
+      main[data-view=arena] { height: 100dvh; min-height: 0; padding-bottom: 0; }
+      main[data-view=arena] .view-heading { padding-block: 8px; }
+      #arena-view { position: relative; flex: 1; min-height: 240px; overflow: hidden; background: #070d10; }
+      #arena-canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+      .arena-instructions {
+        position: absolute; z-index: 1; top: 16px; left: 16px; width: min(360px, calc(100% - 32px));
+        padding: 14px; border: 1px solid #53656b; background: rgb(9 17 20 / .9);
+        transition: opacity 120ms ease;
+      }
+      .arena-instructions h2 { margin: 0 0 8px; color: #22d3ee; }
+      .arena-instructions p, .arena-status { margin: 0 0 10px; color: #c1cccf; font-size: 12px; line-height: 1.6; }
+      .arena-instructions button { min-height: 40px; }
+      #arena-view:has(#arena-start[hidden]) .arena-instructions { opacity: 0; pointer-events: none; }
+      .arena-toolbar { position: absolute; z-index: 1; top: 16px; right: 16px; display: flex; align-items: start; gap: 8px; }
+      .arena-toolbar button { min-height: 40px; }
+      .arena-crosshair {
+        position: absolute; top: 50%; left: 50%; width: 12px; height: 12px; translate: -50% -50%;
+        border: 1px solid rgb(255 255 255 / .75); border-radius: 50%; pointer-events: none;
+      }
+      .arena-crosshair::before, .arena-crosshair::after { content: ""; position: absolute; background: rgb(255 255 255 / .75); }
+      .arena-crosshair::before { width: 4px; height: 1px; top: 4px; left: 3px; }
+      .arena-crosshair::after { width: 1px; height: 4px; top: 3px; left: 4px; }
+      @media (prefers-reduced-motion: reduce) { .arena-instructions { transition: none; } }
       #emoji-view, #minolens-view { padding: 24px 0 32px; }
       main:is([data-view=home], [data-view=emoji], [data-view=minolens]) .view-heading { display: none; }
       .menu-label { color: #22d3ee; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
@@ -1274,6 +1296,19 @@
       </section>
       <section id="online" hidden aria-label="Online play"></section>
       <section id="match-replay-host" hidden aria-label="Competitive replay boards"></section>
+      <section id="arena-view" hidden aria-label="Arena FPS prototype">
+        <canvas id="arena-canvas" tabindex="0" aria-label="First-person arena. Click to capture the mouse."></canvas>
+        <div class="arena-instructions">
+          <h2>Training arena</h2>
+          <p>WASD to move, Space to jump, and move the mouse to look around. Click to capture the mouse; press Escape to release it.</p>
+          <button id="arena-start" type="button">Enter arena</button>
+        </div>
+        <div class="arena-toolbar">
+          <p id="arena-status" class="arena-status" role="status">Local movement prototype · no opponent or combat yet.</p>
+          <button id="arena-exit" type="button">Exit arena</button>
+        </div>
+        <span class="arena-crosshair" aria-hidden="true"></span>
+      </section>
       <section id="game-view" hidden aria-label="Gameplay" tabindex="-1">
       <section id="sprint-result" hidden aria-labelledby="sprint-result-title">
         <div class="result-panel"><p class="menu-label">Sprint 40L</p><h2 id="sprint-result-title" tabindex="-1"></h2><p id="result-time"></p><p id="result-lines"></p><p id="result-pieces"></p><p id="result-finesse" class="hint"></p><div class="actions"><button id="watch-replay-button" disabled>Preparing replay…</button><button id="retry-button" class="primary">Retry</button><button id="result-home-button">Mode selection</button></div></div>

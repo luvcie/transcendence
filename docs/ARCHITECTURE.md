@@ -28,7 +28,8 @@ configuration and ordered inputs while the server decides which inputs are accep
   also serves the Vite build. State is held in one process with no durable storage
   or coordination between server instances.
 - **[web](../packages/web/)** maps physical keys to core inputs and renders Canvas
-  boards. Local play uses a standalone Game through the singleplayer controller.
+  boards. It also hosts the isolated Babylon.js Tetraim FPS prototype. Local play
+  uses a standalone Game through the singleplayer controller.
   Online Session owns transport, clock synchronization, pending inputs and
   prediction reconciliation; opponent boards
   come from authoritative snapshots. UI and skin state do not decide game outcomes.
@@ -113,6 +114,12 @@ retracting sent attacks or restoring the external garbage ledger. These differen
 are intentional contracts that contributors need to preserve.
 
 ## Browser views
+
+The experimental Tetraim view lives in `packages/web` and uses Babylon.js
+independently of the core and match simulations. Its current local prototype
+provides a small 3D arena, first-person mouse look, WASD movement, and jumping.
+It has no opponent, combat, replay, or network protocol; it does not share the
+Tetris game loop or multiplayer session.
 
 `web/src/app-view.ts` selects the homepage, local gameplay or current room phase.
 Normal entry creates no Game. Invitation links and reserved sessions enter online

@@ -20,7 +20,7 @@ Accounts, stats and the remaining UI migration are planned. See
 | [protocol](packages/protocol/) | Runtime message schemas, shared transport types and the Eden client entry point. |
 | [replay](packages/replay/) | Sprint and competitive match recording, deterministic verification and playback. |
 | [server](packages/server/) | Guest sessions, rooms, authoritative matches, reconnect handling and production static serving. |
-| [web](packages/web/) | Browser input, prediction reconciliation, room UI, settings and Canvas rendering. |
+| [web](packages/web/) | Browser input, prediction reconciliation, room UI, settings, Canvas rendering and the experimental Babylon.js arena. |
 
 ## Setup and development
 
@@ -43,6 +43,11 @@ Open `http://localhost:5173`. Vite proxies `/api` and `/ws` to the server at
 The home chooser offers Zen and Sprint 40L. Use Multiplayer in the navigation to
 create or join a room. Players ready up, acknowledge the initial state, and enter
 a shared countdown before play starts.
+
+The Tetraim game mode opens a separate Babylon.js first-person arena movement
+demo. Use WASD to move, Space to jump, and click the arena to capture the mouse
+for looking around; press Escape to release it. This is a local movement
+prototype only, without an opponent, weapons, or online play.
 
 ## Singleplayer
 

@@ -49,8 +49,12 @@ import { configuredInputLead } from "./netplay-options";
 import { SprintCountdown } from "./sprint-training";
 import { mountEmojiEditor } from "./emoji-editor";
 import { mountMinolens } from "./minolens/view";
+import type { MountedArena } from "./arena-game";
 
 let online: ReturnType<typeof mountOnline> | undefined;
+let arena: MountedArena | undefined;
+let pendingArena = false;
+let arenaRequest = 0;
 let invite = new URL(location.href).searchParams.get("room");
 // Configuration is immutable until page reload; localStorage cannot authorize lead.
 const netplayParams = new URL(location.href).searchParams;
@@ -72,7 +76,7 @@ const skins = new SkinState(() => localStorage);
 void skins.select(skins.preferences.active, false);
 const showView = mountAppView(document, host => mountHomeScreen(host, {
   preferences: homePreferences, skins,
-  actions: { chooseMode, openEditor },
+  actions: { chooseMode, openEditor, openArena },
 }));
 showView(entryView);
 
@@ -393,6 +397,9 @@ function showLocalMenu(tool?: ToolView) {
   soundPlayer.stop();
   abandonSprintRecording();
   closeMenus();
+  arenaRequest++;
+  arena?.dispose();
+  arena = undefined;
   online?.closeDetails();
   online?.session.release();
   solo = null;
@@ -461,9 +468,12 @@ async function enterOnline() {
       online?.destroy();
       online = undefined;
       closeMenus();
+      const startArena = pendingArena;
+      pendingArena = false;
       const mode = pendingMode;
       pendingMode = null;
-      if (mode) void launchMode(mode);
+      if (startArena) startArenaView();
+      else if (mode) void launchMode(mode);
       else enterHome();
     },
   });
@@ -509,6 +519,49 @@ async function openEditor() {
   window.scrollTo(0, 0);
 }
 
+async function startArenaView(push = true) {
+  showLocalMenu();
+  const request = ++arenaRequest;
+  if (push) history.pushState(null, "", "/arena");
+  else history.replaceState(null, "", "/arena");
+  atHome = false;
+  showView("arena");
+  const status = document.querySelector<HTMLElement>("#arena-status")!;
+  try {
+    const { mountArena } = await import("./arena-game");
+    if (request !== arenaRequest || atHome) return;
+    arena = mountArena(
+      document.querySelector<HTMLCanvasElement>("#arena-canvas")!,
+      document.querySelector<HTMLButtonElement>("#arena-start")!,
+      document.querySelector<HTMLButtonElement>("#arena-exit")!,
+      status,
+      locked => {
+        status.textContent = locked
+          ? "Mouse captured · press Escape to release it."
+          : "Local movement prototype · no opponent or combat yet.";
+      },
+      () => showLocalMenu(),
+    );
+  } catch (error) {
+    if (request !== arenaRequest) return;
+    console.error("Could not start the Babylon.js arena", error);
+    status.textContent = `Arena unavailable: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+async function openArena() {
+  if (online) {
+    const room = online.session.room;
+    if (room && !["playing", "paused", "countdown", "preparing", "roundResult"].includes(room.phase)
+      && !confirm("Leave your online room and open the arena prototype?")) return;
+    pendingArena = true;
+    if (!online.local()) pendingArena = false;
+    return;
+  }
+  if (!await abandonSolo()) return;
+  startArenaView();
+}
+
 for (const [selector, view] of [["#emoji-screenshot", "minolens"], ["#minolens-back", "emoji"]] as const) {
   document.querySelector<HTMLAnchorElement>(selector)!.addEventListener("click", event => {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -518,8 +571,16 @@ for (const [selector, view] of [["#emoji-screenshot", "minolens"], ["#minolens-b
   });
 }
 window.addEventListener("popstate", () => {
-  if (!atHome) return;
   const view = initialView(location.href, false);
+  if (view === "arena") {
+    if (!arena && atHome) void startArenaView(false);
+    return;
+  }
+  if (arena) {
+    showLocalMenu();
+    return;
+  }
+  if (!atHome) return;
   if (view === "emoji" || view === "minolens") showTool(view, false);
   else if (!emojiView.hidden || !minolensView.hidden) showLocalMenu();
 });
@@ -848,9 +909,11 @@ window.addEventListener("pagehide", e => {
   holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop();
   if (!e.persisted) {
     showView.disposeHome(); audioSettings.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
+    arena?.dispose(); arena = undefined;
     inputMount(); replayControls.dispose(); stopPlayback();
   }
 });
 window.addEventListener("pageshow", e => { if (e.persisted) { online?.session.start(); frameId = requestAnimationFrame(frame); } });
 if (entryView === "emoji" || entryView === "minolens") showTool(entryView, false);
+else if (entryView === "arena") void startArenaView(false);
 else if (!atHome) enterOnline();

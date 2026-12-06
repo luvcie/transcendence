@@ -11,7 +11,8 @@ import { drawPiecePreview } from "./tile-renderer";
 import { Button } from "./ui/button";
 import { CheckboxField } from "./ui/checkbox-field";
 
-function ModeIcon(props: { piece: PieceId }) {
+function ModeIcon(props: { piece?: PieceId }) {
+  if (props.piece === undefined) return <span class="mode-icon mode-icon-fps" aria-hidden="true">FPS</span>;
   return <canvas class="mode-icon" data-piece={props.piece} aria-hidden="true" />;
 }
 
@@ -29,12 +30,12 @@ function PlannedMode(props: { name: string; description: string; piece: PieceId 
 }
 
 interface ModeCardProps {
-  mode: SingleplayerMode;
+  mode: SingleplayerMode | "fps";
   name: string;
   description: string;
-  piece: PieceId;
-  chooseMode: HomeActions["chooseMode"];
-  children: JSX.Element;
+  piece?: PieceId;
+  chooseMode(mode: SingleplayerMode | "fps"): void | Promise<void>;
+  children?: JSX.Element;
 }
 
 function ModeCard(props: ModeCardProps) {
@@ -103,6 +104,8 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
   const [options, setOptions] = createSignal(() => props.preferences.getSnapshot());
   onSettled(() => props.preferences.subscribe(setOptions));
   let singleplayer!: HTMLElement;
+  const chooseMode = (mode: SingleplayerMode | "fps") =>
+    mode === "fps" ? props.actions.openArena() : props.actions.chooseMode(mode);
 
   onSettled(() => {
     const icons = Array.from(singleplayer.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]"), canvas => ({
@@ -130,11 +133,11 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
   });
 
   return <>
-    <section ref={singleplayer} class="u-grid u-grid-rows-subgrid u-row-span-5" aria-labelledby="home-title">
+    <section ref={singleplayer} class="u-grid u-grid-rows-subgrid u-row-span-6" aria-labelledby="home-title">
       <h2 id="home-title" class="menu-label" tabindex="-1" ref={heading => props.headingRef(heading)}>Singleplayer</h2>
       <span id="planned-mode-status" hidden>Planned</span>
       <PlannedMode name="Marathon+" description="Fight for your life." piece={Piece.T} />
-      <ModeCard mode="sprint" name="Sprint 40L" description="Clear 40 lines as fast as possible." piece={Piece.I} chooseMode={props.actions.chooseMode}>
+      <ModeCard mode="sprint" name="Sprint 40L" description="Clear 40 lines as fast as possible." piece={Piece.I} chooseMode={chooseMode}>
         <CheckboxField id="sprint-reset-finesse" preference="resetOnFinesseFault" checked={options().sprint.resetOnFinesseFault}
           onChange={checked => props.preferences.setOption({ mode: "sprint", option: "resetOnFinesseFault", checked })}>
           Reset on finesse fault
@@ -145,12 +148,13 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
         </CheckboxField>
       </ModeCard>
       <PlannedMode name="Blitz" description="2 minutes fun." piece={Piece.Z} />
-      <ModeCard mode="zen" name="Zen" description="Endless practice." piece={Piece.O} chooseMode={props.actions.chooseMode}>
+      <ModeCard mode="zen" name="Zen" description="Endless practice." piece={Piece.O} chooseMode={chooseMode}>
         <CheckboxField id="zen-sound-finesse" preference="soundOnFinesseFault" checked={options().zen.soundOnFinesseFault}
           onChange={checked => props.preferences.setOption({ mode: "zen", option: "soundOnFinesseFault", checked })}>
           Sound on finesse fault
         </CheckboxField>
       </ModeCard>
+      <ModeCard mode="fps" name="Tetraim" description="kill your friends" chooseMode={chooseMode} />
     </section>
     <section class="u-grid u-grid-rows-subgrid u-row-span-2" aria-labelledby="home-tools-title">
       <h2 id="home-tools-title" class="menu-label">Tools</h2>

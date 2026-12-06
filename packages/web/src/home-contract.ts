@@ -19,6 +19,7 @@ export interface HomePreferences {
 export interface HomeActions {
   chooseMode(mode: SingleplayerMode): void | Promise<void>;
   openEditor(): void | Promise<void>;
+  openArena(): void | Promise<void>;
 }
 
 export interface HomeScreenProps {

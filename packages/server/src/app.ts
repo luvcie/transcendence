@@ -145,6 +145,7 @@ export function createApp(options: ServerOptions = {}) {
     const assets = options.assets ?? resolve(import.meta.dir, "../../web/dist");
     app.get("/tetorisueditor", () => Bun.file(resolve(assets, "index.html")));
     app.get("/minolens", () => Bun.file(resolve(assets, "index.html")));
+    app.get("/arena", () => Bun.file(resolve(assets, "index.html")));
     app.use(staticPlugin({ assets, prefix: "/", alwaysStatic: true, indexHTML: true, decodeURI: false }));
   }
   return app;

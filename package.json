@@ -11,5 +11,9 @@
     "test": "bun test packages",
     "test:browser": "bun run --cwd packages/web playwright test"
   },
-  "devDependencies": { "typescript": "5.9.3", "@types/bun": "1.4.4" }
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3",
+    "vite": "^8.4.1"
+  }
 }
