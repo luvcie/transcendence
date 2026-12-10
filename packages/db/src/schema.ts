@@ -1,24 +1,29 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { customType, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 // Filled in by SQLite itself: milliseconds since 1970, like Date.now().
 const now = sql`(unixepoch('subsec') * 1000)`;
+
+// Text that SQLite compares without case, in unique indexes and in WHERE alike.
+// NOCASE only folds ASCII letters (A-Z), so usernames will be limited to ASCII.
+const textNoCase = customType<{ data: string }>({ dataType: () => "text COLLATE NOCASE" });
 
 export const users = sqliteTable(
   "users",
   {
     // AUTOINCREMENT: the id of a deleted user is never given to someone else.
     id: integer().primaryKey({ autoIncrement: true }),
-    email: text().notNull(),
-    username: text().notNull(),
+    // Stored as typed, compared without case: "Paul@42.fr" and "paul@42.fr" are the same account.
+    email: textNoCase().notNull(),
+    username: textNoCase().notNull(),
     // Null for accounts that only sign in with 42 OAuth.
     passwordHash: text("password_hash"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(now),
   },
+  // Plain column indexes, not lower(...) expressions: drizzle-kit can rebuild them safely.
   (t) => [
-    // Unique without case: "Paul@42.fr" and "paul@42.fr" are the same account.
-    uniqueIndex("users_email_unique").on(sql`lower(${t.email})`),
-    uniqueIndex("users_username_unique").on(sql`lower(${t.username})`),
+    uniqueIndex("users_email_unique").on(t.email),
+    uniqueIndex("users_username_unique").on(t.username),
   ],
 );
 

@@ -44,13 +44,19 @@ describe("schema", () => {
   test("rejects an email already taken, whatever the case", () => {
     addPaul();
     expect(() => db.insert(users).values({ email: "PAUL@42.fr", username: "other" }).run())
-      .toThrow("UNIQUE constraint failed: index 'users_email_unique'");
+      .toThrow("UNIQUE constraint failed: users.email");
   });
 
   test("rejects a username already taken, whatever the case", () => {
     addPaul();
     expect(() => db.insert(users).values({ email: "other@42.fr", username: "Paul" }).run())
-      .toThrow("UNIQUE constraint failed: index 'users_username_unique'");
+      .toThrow("UNIQUE constraint failed: users.username");
+  });
+
+  test("keeps the case the user typed, and finds them whatever the case", () => {
+    db.insert(users).values({ email: "Ana@42.fr", username: "Ana" }).run();
+    expect(db.select().from(users).where(eq(users.email, "ANA@42.FR")).get()?.username).toBe("Ana");
+    expect(db.select().from(users).where(eq(users.username, "ana")).get()?.email).toBe("Ana@42.fr");
   });
 
   test("rejects a session for a user that does not exist", () => {
