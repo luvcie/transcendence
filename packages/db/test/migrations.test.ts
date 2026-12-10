@@ -45,6 +45,15 @@ async function addMigration(migrations: string, tag: string, body: string) {
   await writeFile(join(migrations, `${tag}.sql`), body);
 }
 
+// Removes the last migration from the copied folder so tests can simulate reverting a bad migration.
+async function removeLastMigration(migrations: string) {
+  const journalPath = join(migrations, "meta/_journal.json");
+  const journal = JSON.parse(await readFile(journalPath, "utf8"));
+  const removed = journal.entries.pop();
+  await writeFile(journalPath, JSON.stringify(journal, null, 2));
+  if (removed) await rm(join(migrations, `${removed.tag}.sql`), { force: true });
+}
+
 test("a migration that rebuilds users keeps every user and their sessions", async () => {
   const { path, migrations, paulId } = await databaseInUse();
   await addMigration(migrations, "0001_rebuild_users", rebuildUsers);
@@ -54,6 +63,8 @@ test("a migration that rebuilds users keeps every user and their sessions", asyn
     expect(db.all(sql`SELECT id FROM __drizzle_migrations`)).toHaveLength(2);
     expect(db.select().from(users).all()).toHaveLength(1);
     expect(db.select().from(sessions).where(eq(sessions.userId, paulId)).all()).toHaveLength(1);
+    // Case-insensitive lookup and unique indexes survive the rebuild.
+    expect(db.select().from(users).where(eq(users.email, "PAUL@42.FR")).get()?.id).toBe(paulId);
     // Foreign keys are on again once the database is open.
     expect(() => db.insert(sessions).values({ id: "orphan", userId: 999, expiresAt: new Date() }).run())
       .toThrow("FOREIGN KEY constraint failed");
@@ -62,9 +73,66 @@ test("a migration that rebuilds users keeps every user and their sessions", asyn
   }
 });
 
-test("refuses to open a database that a migration left with broken references", async () => {
-  const { path, migrations } = await databaseInUse();
-  await addMigration(migrations, "0001_orphan_session", "INSERT INTO `sessions` (`id`, `user_id`, `expires_at`) VALUES ('ghost', 999, 0);");
+test("rolls back a migration that leaves broken references so the database reopens cleanly", async () => {
+  const { path, migrations, paulId } = await databaseInUse();
+  await addMigration(
+    migrations,
+    "0001_orphan_session",
+    "INSERT INTO `sessions` (`id`, `user_id`, `expires_at`) VALUES ('ghost', 999, 0);",
+  );
 
   expect(() => openDatabase(path, migrations)).toThrow("Foreign key check failed after migrations");
+
+  // Reverting the bad migration leaves the on-disk database intact and ready for a valid migration.
+  await removeLastMigration(migrations);
+  const reopened = openDatabase(path, migrations);
+  try {
+    expect(reopened.all(sql`SELECT id FROM __drizzle_migrations`)).toHaveLength(1);
+    expect(reopened.select().from(users).all()).toHaveLength(1);
+    expect(reopened.select().from(sessions).all().map((s) => s.id)).toEqual(["hash"]);
+    expect(() => reopened.insert(sessions).values({ id: "orphan", userId: 999, expiresAt: new Date() }).run())
+      .toThrow("FOREIGN KEY constraint failed");
+  } finally {
+    reopened.$client.close();
+  }
+
+  // A valid rebuild migration still applies cleanly afterwards.
+  await addMigration(migrations, "0001_rebuild_users", rebuildUsers);
+  const rebuilt = openDatabase(path, migrations);
+  try {
+    expect(rebuilt.all(sql`SELECT id FROM __drizzle_migrations`)).toHaveLength(2);
+    expect(rebuilt.select().from(sessions).where(eq(sessions.userId, paulId)).all()).toHaveLength(1);
+  } finally {
+    rebuilt.$client.close();
+  }
+});
+
+test("rolls back a mid-migration SQL error so the database reopens cleanly", async () => {
+  const { path, migrations, paulId } = await databaseInUse();
+  await addMigration(
+    migrations,
+    "0001_fail_midway",
+    [
+      "CREATE TABLE `temp_data` (`id` integer PRIMARY KEY);",
+      "DELETE FROM `users` WHERE `id` = 1;",
+      "THIS IS INVALID SQL;",
+    ].join("--> statement-breakpoint\n"),
+  );
+
+  expect(() => openDatabase(path, migrations)).toThrow();
+
+  await removeLastMigration(migrations);
+  const reopened = openDatabase(path, migrations);
+  try {
+    expect(reopened.all(sql`SELECT id FROM __drizzle_migrations`)).toHaveLength(1);
+    expect(reopened.select().from(users).all().map((u) => u.id)).toEqual([paulId]);
+    expect(reopened.select().from(sessions).all().map((s) => s.id)).toEqual(["hash"]);
+    expect(
+      reopened.all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'temp_data'`),
+    ).toEqual([]);
+    expect(() => reopened.insert(sessions).values({ id: "orphan", userId: 999, expiresAt: new Date() }).run())
+      .toThrow("FOREIGN KEY constraint failed");
+  } finally {
+    reopened.$client.close();
+  }
 });
