@@ -5,3 +5,7 @@ packages/web/dist
 .env
 .env.*
 .local-notes
+data
+**/*.db
+**/*.db-wal
+**/*.db-shm
