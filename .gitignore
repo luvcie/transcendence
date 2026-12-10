@@ -344,3 +344,9 @@ en.subject.pdf
 
 # Local development notes
 /.local-notes/
+
+# SQLite database files: each machine keeps its own, never commit them
+/data/
+*.db
+*.db-wal
+*.db-shm
