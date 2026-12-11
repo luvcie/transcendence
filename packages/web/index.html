@@ -79,21 +79,20 @@
       #guest-name-editor input { width: 16em; max-width: 50vw; padding: 2px 4px; }
       #game-view { flex: 1; min-height: 360px; container-type: size; --board-ratio: 1; --board: min(300px, calc((100cqw - 24px) / max(2, 1 + var(--board-ratio))), calc((100cqh - 90px) / 2)); }
       .match-stage { display: flex; justify-content: center; align-items: start; }
+      .game-layout, .game-readouts { display: contents; }
       .playfield { width: calc(var(--board) * (1 + var(--board-ratio)) + 24px); flex: none; }
       .game-footer { max-width: 1000px; margin: 12px auto 0; }
       main:not(.match-active) .game-footer { width: min(100%, calc(var(--board) * (1 + var(--board-ratio)) + 24px)); }
       #view-title:focus, #game-view:focus { outline: none; }
       .game-feedback { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; }
       .game-feedback p { margin: 0; }
-      .game-footer details { color: #aaa; font-size: 12px; margin-top: 6px; }
       summary { cursor: pointer; width: fit-content; padding: 6px 0; }
-      .game-footer details[open] { padding-bottom: 8px; }
       :is(.playfield, .opponent) canvas {
         display: block; width: 100%; height: auto; outline: 1px solid #444;
         width: round(nearest, 100%, calc(var(--canvas-columns, 10) * var(--device-pixel, 1px)));
       }
       :is(.playfield, .opponent, .skin-preview, #emoji-view) canvas { image-rendering: pixelated; }
-      .controls, .hint { color: #aaa; font-size: 12px; line-height: 1.6; }
+      .hint { color: #aaa; font-size: 12px; line-height: 1.6; }
       button, input, select { font: inherit; }
       button, .action-link { background: #252525; color: #eee; border: 1px solid #666; padding: 10px 16px; cursor: pointer; }
       button:hover, .action-link:hover { background: #383838; }
@@ -109,8 +108,6 @@
       .preview-panel { min-width: 0; }
       .preview-panel p { margin: 0; padding: 2px 4px; background: #eee; color: #111; text-transform: uppercase; }
       #board { min-width: 0; }
-      #hold-button { width: 100%; margin-top: 8px; }
-      #controls { max-width: 540px; }
       .game-stats { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; }
       .game-stats div { display: flex; gap: 8px; }
       .game-stats dt { color: #aaa; }
@@ -289,7 +286,8 @@
       .garbage-fill { position: absolute; bottom: 0; width: 100%; height: var(--garbage, 0%); background: #ef5350; }
       .match-stage > [data-opponents] { display: none; }
       main.match-active { container-type: inline-size; }
-      .match-active .match-stage { --board: min(300px, calc((100cqw - 68px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / 2)); display: flex; justify-content: center; align-items: start; gap: 28px; }
+      .match-active .game-layout { --board: min(300px, calc((100cqw - 68px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / 2)); }
+      .match-active .match-stage { display: flex; justify-content: center; align-items: start; gap: 28px; }
       .match-active .playfield { width: calc(var(--board) * (1 + var(--board-ratio)) + 24px); flex: none; grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2); }
       .match-active .match-stage > [data-opponents] { display: grid; gap: 16px; }
       .opponent { min-width: 0; }
@@ -299,7 +297,7 @@
       .opponent-field { display: grid; align-items: start; }
       .match-active[data-layout=duel] .opponent-field { width: calc(var(--board) * (1 + var(--board-ratio)) + 24px); grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2); gap: 12px; }
       .match-active[data-layout=duel] .opponent-label { margin-left: calc(var(--board) / 2 + 12px); }
-      .match-active[data-layout=group] .match-stage { --board: min(300px, calc((100cqh - 90px) / 2), calc((100cqw - 68px) / max(4, 3 + var(--board-ratio)))); }
+      .match-active[data-layout=group] .game-layout { --board: min(300px, calc((100cqh - 90px) / 2), calc((100cqw - 68px) / max(4, 3 + var(--board-ratio)))); }
       .match-active[data-layout=group] [data-opponents] { --small-board: min(120px, calc((100cqh - 190px) / 4), calc((100cqw - var(--board) * max(2, 1 + var(--board-ratio)) - 118px) / 4)); grid-template-columns: repeat(var(--opponent-columns), calc(var(--small-board) * var(--board-ratio))); gap: 14px 18px; }
       .match-active[data-layout=group] .opponent-field { grid-template-columns: calc(var(--small-board) * var(--board-ratio)); }
       .match-active[data-layout=group] .opponent .preview-panel { display: none; }
@@ -307,7 +305,6 @@
       @media (max-width: 700px) {
         main { padding: 0 12px 16px; }
         .brand { font-size: 20px; }
-        #hold-button { padding: 8px 2px; font-size: 12px; }
         .online-workspace { grid-template-columns: 1fr; gap: 16px; margin-top: 16px; }
         .online-panel { padding: 16px; }
         .room-bar { padding: 12px; }
@@ -328,8 +325,8 @@
       .app-header .brand:hover { color: #22d3ee; }
       #home-title:focus, #emoji-title:focus, #minolens-title:focus, #sprint-result-title:focus { outline: none; }
       main[data-view=solo] .game-footer { margin-top: 8px; }
-      :is(main[data-view=solo] .game-footer, #editor-play-hud) :is(.game-stats, .game-feedback) { gap: 4px 16px; }
-      main[data-view=solo] .game-footer summary { padding: 4px 0; }
+      main[data-view=solo] .game-footer :is(.game-stats, .game-feedback),
+      #editor-play-hud :is(.game-stats, .game-feedback) { gap: 4px 16px; }
       #home-view, #emoji-view, #minolens-view { width: min(800px, 100%); margin: 0 auto; }
       main[data-view=home] { height: auto; min-height: 100dvh; }
       #home-view {
@@ -731,7 +728,7 @@
             grid-template-columns: auto minmax(0, 1fr); align-items: center;
           }
         }
-        #hold-button, .game-footer details, main[data-view=solo] #zen-status { display: none; }
+        main[data-view=solo] #zen-status { display: none; }
         main:is([data-view=solo], .match-active:not([data-replay])) #game-view > .touch-controls,
         #emoji-view.playing .touch-controls {
           position: relative; display: flex; justify-content: space-between; gap: var(--phone-touch-gap);
@@ -1081,6 +1078,78 @@
           }
         }
       }
+      @media (pointer: fine) and (min-width: 701px) {
+        main:not([data-replay]) .game-layout {
+          --hud-side: calc(var(--board) / 2);
+          --hud-gap: 12px;
+          --hud-hold-end: calc(1rlh + 9px + .6 * round(nearest, var(--hud-side), 5 * var(--device-pixel, 1px)));
+          --hud-height: calc(2 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)));
+          display: grid; justify-content: center; grid-template-columns: max-content;
+          & :is(.match-stage, .game-footer) { grid-area: 1 / 1; }
+          & .game-footer {
+            width: calc(var(--board) * (1 + var(--board-ratio)) + 24px);
+            margin: 0; justify-self: start;
+            pointer-events: none;
+          }
+          & .game-feedback { display: block; }
+          & #zen-status { margin-top: 8px; pointer-events: auto; }
+          & .playfield > .preview-panel { text-align: center; }
+          /* Reserve space under the queue when the local board is short. */
+          & .playfield > .preview-panel:last-child {
+            width: min(100%, round(down, (var(--hud-height) - 1lh - 104px) / 3, 5 * var(--device-pixel, 1px)));
+            justify-self: center;
+          }
+        }
+        main.match-active[data-layout=group]:not([data-replay]) [data-opponents] {
+          --small-board: min(120px, (100cqh - 190px) / 4,
+            (100cqw - var(--board) * (1 + var(--board-ratio)) - 52px - (var(--opponent-columns) - 1) * 18px)
+              / (var(--opponent-columns) * var(--board-ratio)));
+        }
+        main:not([data-replay]) .game-layout .game-readouts {
+          --hud-columns: var(--hud-side) minmax(0, 1fr) var(--hud-side);
+          /* Finesse can wrap once play starts, so reserve the second value line. */
+          --hud-rows: var(--hud-hold-end) minmax(0, 1fr) auto minmax(3lh, auto);
+          display: grid; grid-template: var(--hud-rows) / var(--hud-columns);
+          gap: 8px var(--hud-gap); height: var(--hud-height, auto);
+          text-align: center; font-size: clamp(12px, var(--hud-side) / 8, 15px);
+          line-height: 1.25; overflow-wrap: anywhere;
+          & .game-stats { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; gap: normal; align-items: end; }
+          & .game-stats > div { flex-direction: column; align-items: center; gap: 0; pointer-events: auto; }
+          & .game-stats dt { font-size: .85em; text-transform: uppercase; }
+          & .game-stats .b2b-stat {
+            --b2b-size: clamp(52px, var(--hud-side) * .56, 80px);
+            grid-area: 2 / 1; align-self: start; gap: 2px;
+          }
+          & #sprint-clock { grid-area: 3 / 1; }
+          & .lines-stat { grid-area: 4 / 1; }
+          & .combo-stat { grid-area: 3 / 3; }
+          & .finesse-stat { grid-area: 4 / 3; text-wrap: balance; }
+          & .clear-result {
+            grid-area: 2 / 1; align-self: end; margin: 0 0 6px;
+            text-wrap: balance; pointer-events: auto;
+          }
+        }
+        @container (height < 530px) {
+          main:not([data-replay]) .game-layout .game-readouts {
+            display: block; height: auto;
+            & .game-stats {
+              grid-template: var(--hud-rows) / var(--hud-columns);
+              gap: 8px var(--hud-gap); height: var(--hud-height);
+            }
+            & .clear-result { min-height: 1lh; margin: 8px 0 0; }
+          }
+        }
+        @container (width < 1080px) {
+          main.match-active:not([data-replay]) .game-layout .game-readouts {
+            display: block; height: auto;
+            & .game-stats {
+              grid-template: var(--hud-rows) / var(--hud-columns);
+              gap: 8px var(--hud-gap); height: var(--hud-height);
+            }
+            & .clear-result { min-height: 1lh; margin: 8px 0 0; }
+          }
+        }
+      }
       #match-replay-host { overflow-y: auto; flex: 1; min-height: 0; }
       .match-replay { min-width: 0; width: 100%; }
       .match-replay-grid { display: grid; justify-content: center; align-items: start; padding: 0 12px 12px; }
@@ -1278,11 +1347,11 @@
       <section id="sprint-result" hidden aria-labelledby="sprint-result-title">
         <div class="result-panel"><p class="menu-label">Sprint 40L</p><h2 id="sprint-result-title" tabindex="-1"></h2><p id="result-time"></p><p id="result-lines"></p><p id="result-pieces"></p><p id="result-finesse" class="hint"></p><div class="actions"><button id="watch-replay-button" disabled>Preparing replay…</button><button id="retry-button" class="primary">Retry</button><button id="result-home-button">Mode selection</button></div></div>
       </section>
+      <div class="game-layout">
       <div class="match-stage"><div class="playfield">
         <aside class="preview-panel">
           <p>Hold</p>
           <canvas id="hold-preview" width="150" height="90" aria-label="Hold empty"></canvas>
-          <button id="hold-button">Hold</button>
         </aside>
         <div class="board-frame"><div data-local-meter class="garbage-meter" hidden role="meter" aria-label="Your incoming garbage lines" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0"><div class="garbage-fill"></div></div><canvas id="board" width="300" height="600" aria-label="42tris playfield"></canvas><div id="sprint-countdown" hidden aria-live="polite"></div><div class="phone-match-info" data-match-status hidden role="status"></div></div>
         <aside class="preview-panel">
@@ -1290,7 +1359,7 @@
           <canvas id="next-preview" width="150" height="450" aria-label="Next pieces"></canvas>
         </aside>
       </div><div data-opponents></div><button class="phone-match-info" data-opponent-cycle aria-label="Next opponent" hidden></button></div>
-      <footer class="game-footer"><div class="game-feedback">
+      <footer class="game-footer"><div class="game-feedback"><div class="game-readouts">
       <dl id="game-stats" class="game-stats" aria-label="Game statistics">
         <div id="sprint-clock" hidden><dt>Sprint</dt><dd id="elapsed-time">0:00.000</dd></div>
         <div class="lines-stat"><dt>Lines</dt><dd id="line-count">0</dd></div>
@@ -1304,9 +1373,11 @@
         <div class="finesse-stat"><dt>Finesse</dt><dd id="finesse-count">— · 0 faults</dd></div>
       </dl>
       <p class="clear-result" id="clear-result" role="status"></p>
+      </div>
       <p id="zen-status" class="hint" hidden></p>
-      </div><details><summary>Key controls</summary><p id="controls" class="controls"></p></details>
+      </div>
       </footer>
+      </div>
       <div id="game-touch-controls" class="touch-controls"></div>
       <div id="volume-overlay" role="group" aria-label="Gameplay volume" hidden>
         <div id="volume-overlay-sfx" class="volume-channel" data-volume-channel="sfx" role="slider" tabindex="0" aria-label="Sound effects volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="200" aria-valuenow="50">

@@ -8,12 +8,11 @@ import { mountCompetitivePlayback } from "./competitive-playback";
 import type { requestCompetitiveReplay } from "./replay-request";
 import {
   ROWS,
-  Input,
   type PieceId,
   type InputId,
 } from "@42tris/core";
 import { loadHandling, setupDisplayToggle, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
-import { ACTIONS, actionNames, keyLabel, type Action } from "./keybinds";
+import { ACTIONS, type Action } from "./keybinds";
 import { loadKeybinds, setupKeybinds } from "./keybind-settings";
 import { SkinState } from "./skin-state";
 import { setupSettingsTabs, setupSkins } from "./skin-settings";
@@ -83,7 +82,6 @@ const holdCanvas = document.querySelector<HTMLCanvasElement>("#hold-preview")!;
 const holdCtx = holdCanvas.getContext("2d")!;
 const nextCanvas = document.querySelector<HTMLCanvasElement>("#next-preview")!;
 const nextCtx = nextCanvas.getContext("2d")!;
-const holdButton = document.querySelector<HTMLButtonElement>("#hold-button")!;
 const touchControls = createTouchControls(document.querySelector<HTMLElement>("#game-touch-controls")!);
 const coarsePointer = matchMedia("(pointer: coarse)");
 const phonePortrait = matchMedia("(pointer: coarse) and (max-width: 663px) and (orientation: portrait)");
@@ -102,7 +100,7 @@ const countdownOverlay = document.querySelector<HTMLElement>("#sprint-countdown"
 let resetOnFinesseFault = false;
 let soundOnFinesseFault = false;
 const bindings = loadKeybinds();
-const cancelKeyCapture = setupKeybinds(bindings, updateControls);
+const cancelKeyCapture = setupKeybinds(bindings);
 const multiplayerSkins = new MultiplayerSkinPreference();
 setupMultiplayerSkinSetting(multiplayerSkins);
 const soundPlayer = new SoundPlayer();
@@ -137,13 +135,6 @@ void setupSurgeIcon();
 setupTouchDisplaySettings(coarsePointer);
 // Zen is selected per game; old preferences no longer control gameplay.
 try { localStorage.removeItem("42tris.zen"); } catch { /* Storage is optional. */ }
-
-function updateControls() {
-  document.querySelector("#controls")!.textContent = actionNames.map(action =>
-    `${bindings[action].filter(Boolean).map(keyLabel).join(" / ") || "Unbound"}: ${ACTIONS[action].label}`
-  ).join(" · ");
-}
-updateControls();
 
 // Desynchronized canvas lets the browser skip the compositor queue, lowering input latency.
 const ctx = canvas.getContext("2d", { desynchronized: true })!;
@@ -544,10 +535,6 @@ navSettingsButton.addEventListener("click", () => {
 });
 document.querySelector("#settings-back")!.addEventListener("click", closeSettings);
 dismissSettingsOnBackdrop(settingsDialog, closeSettings);
-holdButton.addEventListener("click", () => {
-  applyInput(Input.Hold);
-  holdButton.blur();
-});
 for (const dialog of [pauseDialog, settingsDialog]) {
   dialog.addEventListener("cancel", e => e.preventDefault());
 }
@@ -668,7 +655,7 @@ function refreshHud() {
   setHidden(zenStatus, playback !== null || (!display.zen && (!sprint || !!solo?.started)));
   setText(zenStatus, online ? "Online practice · Ctrl+Z to undo; restart resets your board."
     : sprint ? "Sprint 40L · Make your first move to start the clock."
-    : `Zen · Ctrl+Z to undo (${undoCount} available)`);
+    : "Zen · Ctrl+Z to undo");
   if (solo?.result && !online && !playback && resultPanel.hidden) {
     holdExit.cancel();
     volumeOverlay.hide();
@@ -744,7 +731,6 @@ function render() {
   setAttributeIfChanged(canvas, "aria-label", "42tris playfield");
   const holdCell = fitCanvas(holdCanvas, 5, 3);
   holdCtx.clearRect(0, 0, holdCanvas.width, holdCanvas.height);
-  setDisabled(holdButton, countdown.active || playback !== null || display.holdLocked || display.paused || display.topOut || display.starting || !!solo?.result || onlineBlocked);
   setAttributeIfChanged(holdCanvas, "aria-label", display.held === null ? "Hold empty" : `Held piece ${LETTERS[display.held]}`);
   if (display.held !== null) drawPiecePreview(holdCtx, display.held, holdCell, holdCanvas.width, holdCanvas.height, 0, skins.loaded);
 

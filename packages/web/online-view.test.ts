@@ -190,7 +190,7 @@ test("disconnect retains boards; authoritative practice end clears all match pre
   expect(node("#b2b-value").getAttribute("data-charged")).toBeNull();
   expect(node("#b2b-value").getAttribute("style")).toBeNull();
   expect(node("#surge-icon").hidden).toBe(false);
-  expect(node("#hold-button").disabled).toBe(true);
+  expect(node("#hold-preview").getAttribute("aria-label")).toBe("Empty preview");
   expect(node("#zen-status").hidden).toBe(true);
   h.session.receive({ ...h.cp, serverSequence: 3, matchId: "next-match" });
   expect(h.render()).toBe(false);

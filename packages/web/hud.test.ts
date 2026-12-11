@@ -30,7 +30,7 @@ function harness(mode: "zen" | "sprint" = "sprint") {
     sprintClock: "sprint-clock", elapsedTime: "elapsed-time",
     zenStatus: "zen-status", resultPanel: "sprint-result", watchReplayButton: "watch-replay-button",
     navSettingsButton: "nav-settings-button", canvas: "board", holdCanvas: "hold-preview", nextCanvas: "next-preview",
-    holdButton: "hold-button", status: "status", countdownOverlay: "sprint-countdown",
+    status: "status", countdownOverlay: "sprint-countdown",
     settingsDialog: "settings-dialog", pauseDialog: "pause-dialog",
   };
   const solo = new Singleplayer(mode, 108, 0);
@@ -279,7 +279,7 @@ test("restart and Zen/Sprint switching reset statistics, timer and visibility", 
   h.context.solo!.tick(250);
   h.context.solo!.apply(Input.HardDrop, 300);
   h.refresh();
-  expect(h.node("zen-status").textContent).toBe("Zen · Ctrl+Z to undo (1 available)");
+  expect(h.node("zen-status").textContent).toBe("Zen · Ctrl+Z to undo");
   for (const mode of ["sprint", "zen", "sprint"] as const) {
     h.context.solo = new Singleplayer(mode, 108, 0);
     h.context.display = h.context.solo.game;
@@ -308,18 +308,16 @@ test.each(["complete", "failed"])("%s results keep text, focus and repeated refr
   const before = h.writes(); h.refresh(); expect(h.writes()).toBe(before);
 });
 
-test("preview labels, width and hold availability follow game state without redundant writes", () => {
+test("preview labels and width follow game state", () => {
   const h = harness("zen");
   h.context.solo!.tick(250);
   h.render();
   expect(h.node("hold-preview").getAttribute("aria-label")).toBe("Hold empty");
   h.context.solo!.apply(Input.Hold, 251); h.render();
   expect(h.node("hold-preview").getAttribute("aria-label")).toBe(`Held piece ${h.context.LETTERS[h.context.display.held!]}`);
-  expect(h.node("hold-button").disabled).toBe(false);
   const nextHeld = h.context.display.piece;
   h.context.solo!.apply(Input.Hold, 252); h.render();
   expect(h.node("hold-preview").getAttribute("aria-label")).toBe(`Held piece ${h.context.LETTERS[nextHeld]}`);
-  expect(h.node("hold-button").disabled).toBe(false);
   expect(h.node("next-preview").getAttribute("aria-label")).toBe("Next pieces:" + Array.from(h.context.display.previews, p => ` ${h.context.LETTERS[p]}`).join(""));
   h.context.solo = new Singleplayer("zen", 108, 0, undefined, 12);
   h.context.display = h.context.solo.game; h.render();
@@ -353,7 +351,6 @@ test("multiplayer frame displays checkpoint statistics, score, top-out and waiti
   expect(h.node("finesse-count").textContent).toBe(finesseSummary(snapshotDisplay(next).finesse));
   expect(h.node("b2b-count").textContent).toBe("5");
   expect(h.node("b2b-value").getAttribute("data-charged")).toBe("");
-  expect(h.node("hold-button").disabled).toBe(true);
   h.context.phonePortrait.matches = true;
   h.frame(120);
   expect(h.node("finesse-count").textContent).toBe("100.0%");
