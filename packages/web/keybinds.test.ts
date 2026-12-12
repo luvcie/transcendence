@@ -73,7 +73,7 @@ test("keybinds remain editable after a failed save and merge again after recover
     Object.assign(globalThis, { document, window, localStorage });
     const { loadKeybinds, setupKeybinds } = await import("./src/keybind-settings");
     const bindings = loadKeybinds();
-    setupKeybinds(bindings, () => {});
+    setupKeybinds(bindings);
     const buttons = document.querySelector("#keybind-controls").children.flatMap(row => row.children.flatMap(slot => slot.children));
     const click = (label: string) => buttons.find(button => button.getAttribute("aria-label") === label)!.dispatchEvent(new Event("click"));
     const assign = (label: string, key: string) => {
