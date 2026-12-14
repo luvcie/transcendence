@@ -54,7 +54,7 @@ export function createApp(options: ServerOptions = {}) {
       if (++attempt.count > 20) return new Response("RATE_LIMIT", { status: 429 });
       attempts.set(ip, attempt);
     })
-    .use(auth(options.db ?? openDatabase(":memory:"), options.production))
+    .use(auth({ db: options.db ?? openDatabase(":memory:"), production: options.production, origins: allowed }))
     .get("/api/health", () => ({ ok: true as const, protocol: 1 as const, serverNow: rooms.now() }))
     .get("/api/skin-source", ({ query }) => skinSource(query.path))
     .get("/api/rooms/:code/replay", ({ params, request }) => {

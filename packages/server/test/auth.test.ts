@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { openDatabase, sessions, users } from "@42tris/db";
 import { createApp } from "../src/app";
+import { LoginLimiter } from "../src/auth/limiter";
 
 const paul = { email: "Paul@42.fr", username: "paul_42", password: "correct horse" };
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
@@ -11,10 +12,10 @@ afterEach(() => { spyOn(console, "error").mockRestore(); });
 function setup(production = false) {
   const db = openDatabase(":memory:");
   const app = createApp({ db, production, scheduled: false, ...(production ? { assets: `${import.meta.dir}/fixtures/public` } : {}) });
-  const request = (method: string, path: string, { body, cookie }: { body?: unknown; cookie?: string } = {}) =>
+  const request = (method: string, path: string, { body, cookie, origin }: { body?: unknown; cookie?: string; origin?: string } = {}) =>
     app.handle(new Request(`http://localhost/api/auth${path}`, {
       method,
-      headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(cookie && { cookie }) },
+      headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(cookie && { cookie }), ...(origin && { origin }) },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     }));
   const count = (table: typeof users | typeof sessions) => db.select().from(table).all().length;
@@ -160,6 +161,113 @@ describe("production", () => {
     expect((await request("GET", "/me", { cookie: cookieOf(response) })).status).toBe(200);
     const logout = await request("POST", "/logout", { cookie: cookieOf(response) });
     expect(logout.headers.getSetCookie()).toEqual(["__Host-session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax"]);
+  });
+});
+
+describe("cross-site requests", () => {
+  const evil = "https://evil.example";
+
+  test("a POST from another site is refused, even with a valid session cookie", async () => {
+    const { request, count } = setup();
+    const cookie = cookieOf(await request("POST", "/register", { body: paul }));
+    for (const [path, body] of [["/register", { ...paul, email: "other@42.fr", username: "other" }], ["/login", { email: paul.email, password: paul.password }], ["/logout", undefined]] as const) {
+      const response = await request("POST", path, { body, cookie, origin: evil });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "ORIGIN_REJECTED" });
+      expect(response.headers.getSetCookie()).toEqual([]);
+    }
+    // Nothing happened: no new account, and the forged logout did not end the session.
+    expect(count(users)).toBe(1);
+    expect(count(sessions)).toBe(1);
+    expect((await request("GET", "/me", { cookie })).status).toBe(200);
+  });
+
+  test("lets in our own pages, and reading is not checked", async () => {
+    const { request } = setup();
+    // The Vite page in development (the default list), and the server's own origin.
+    const vite = await request("POST", "/register", { body: paul, origin: "http://localhost:5173" });
+    expect(vite.status).toBe(201);
+    const self = await request("POST", "/login", { body: { email: paul.email, password: paul.password }, origin: "http://localhost" });
+    expect(self.status).toBe(200);
+    // A GET changes nothing; another site cannot read the answer anyway (no CORS headers).
+    expect((await request("GET", "/me", { cookie: cookieOf(self), origin: evil })).status).toBe(200);
+  });
+});
+
+describe("failed logins", () => {
+  const wrong = { email: paul.email, password: "wrong password" };
+
+  test("after 5 in a row, the email waits, even with the right password", async () => {
+    const { request } = setup();
+    await request("POST", "/register", { body: paul });
+    await request("POST", "/register", { body: { email: "ana@42.fr", username: "ana", password: paul.password } });
+    // Any case of the email counts for the same account.
+    for (const email of [paul.email, "PAUL@42.FR", "paul@42.fr", paul.email, paul.email]) {
+      expect((await request("POST", "/login", { body: { ...wrong, email } })).status).toBe(401);
+    }
+    // A blocked attempt costs the server nothing: argon2 does not even run.
+    const verify = spyOn(Bun.password, "verify");
+    const blocked = await request("POST", "/login", { body: { email: paul.email, password: paul.password } });
+    expect(verify).not.toHaveBeenCalled();
+    verify.mockRestore();
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({ error: "TOO_MANY_ATTEMPTS" });
+    expect(Number(blocked.headers.get("retry-after"))).toBeWithin(899, 901);
+    expect(blocked.headers.getSetCookie()).toEqual([]);
+    // Other accounts are not affected.
+    expect((await request("POST", "/login", { body: { email: "ana@42.fr", password: paul.password } })).status).toBe(200);
+  });
+
+  test("unknown emails are limited too, so a 429 reveals nothing", async () => {
+    const { request } = setup();
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await request("POST", "/login", { body: { email: "nobody@42.fr", password: "guess" } })).status);
+    expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
+  });
+
+  test("a successful login clears the count", async () => {
+    const { request } = setup();
+    await request("POST", "/register", { body: paul });
+    for (let i = 0; i < 4; i++) await request("POST", "/login", { body: wrong });
+    expect((await request("POST", "/login", { body: { email: paul.email, password: paul.password } })).status).toBe(200);
+    for (let i = 0; i < 4; i++) expect((await request("POST", "/login", { body: wrong })).status).toBe(401);
+  });
+
+  test("parallel guesses cannot slip past the limit", async () => {
+    const { request } = setup();
+    await request("POST", "/register", { body: paul });
+    const responses = await Promise.all(Array.from({ length: 20 }, () => request("POST", "/login", { body: wrong })));
+    const statuses = responses.map(response => response.status);
+    expect(statuses.filter(status => status === 401)).toHaveLength(5);
+    expect(statuses.filter(status => status === 429)).toHaveLength(15);
+  });
+});
+
+describe("login limiter", () => {
+  test("lets the email try again 15 minutes after its first attempt", () => {
+    let now = 0;
+    const limiter = new LoginLimiter(() => now);
+    for (let i = 0; i < 5; i++) expect(limiter.take("paul@42.fr")).toBe(0);
+    now = 60_000;
+    expect(limiter.take("paul@42.fr")).toBe(14 * 60_000);
+    now = 15 * 60_000 - 1;
+    expect(limiter.take("Paul@42.FR")).toBe(1);
+    now = 15 * 60_000;
+    expect(limiter.take("paul@42.fr")).toBe(0);
+  });
+
+  test("does not grow past 10 000 emails", () => {
+    let now = 0;
+    const limiter = new LoginLimiter(() => now);
+    for (let i = 0; i < 10_000; i++) limiter.take(`user${i}@42.fr`);
+    expect(limiter.size).toBe(10_000);
+    // Still within their window: the oldest is forgotten to make room.
+    limiter.take("one-more@42.fr");
+    expect(limiter.size).toBe(10_000);
+    // Once their window is over, they are all cleared at once.
+    now = 15 * 60_000;
+    limiter.take("later@42.fr");
+    expect(limiter.size).toBe(1);
   });
 });
 

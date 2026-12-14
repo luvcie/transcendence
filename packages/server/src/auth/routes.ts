@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 import { eq } from "drizzle-orm";
 import { users, type Db, type User } from "@42tris/db";
 import { LoginBodySchema, PublicUserSchema, RegisterBodySchema, type PublicUser } from "@42tris/protocol";
+import { LoginLimiter } from "./limiter";
 import { createSession, deleteSession, findSessionUser, SESSION_MAX_AGE } from "./sessions";
 
 // OWASP's baseline for argon2id: 19 MiB and 2 passes (about 30 ms). Bun's default, 64 MiB per hash,
@@ -13,14 +14,22 @@ const failure = <T extends string>(code: T) => t.Object({ error: t.Literal(code)
 
 const toPublic = (user: User): PublicUser => ({ id: user.id, email: user.email, username: user.username, createdAt: user.createdAt.getTime() });
 
+export interface AuthOptions {
+  db: Db;
+  production?: boolean;
+  // Pages allowed to send requests that change something: the same list as the WebSocket's (ALLOWED_ORIGINS).
+  origins?: ReadonlySet<string>;
+}
+
 // POST /api/auth/register, POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me.
-export function auth(db: Db, production = false) {
+export function auth({ db, production = false, origins = new Set() }: AuthOptions) {
   // __Host-: the browser only accepts it with Secure, Path=/ and no Domain, so no other site or subdomain can set it.
   // Plain http in development cannot carry a Secure cookie, hence the plain name there.
   const name = production ? "__Host-session" : "session";
   const attributes = { httpOnly: true, sameSite: "lax", path: "/", secure: production } as const;
   // Unknown emails are still checked against this hash, so the response time does not tell which emails exist.
   const decoy = Bun.password.hash(crypto.randomUUID(), HASHING);
+  const limiter = new LoginLimiter();
 
   return new Elysia({ prefix: "/api/auth" })
     .onError(({ code, error, status }) => {
@@ -31,6 +40,14 @@ export function auth(db: Db, production = false) {
       // Anything else is our fault. The default 500 sends the error message, and a failed query's message lists its values.
       console.error("Auth request failed:", error instanceof Error ? error.name : code);
       return status(500, { error: "INTERNAL_ERROR" });
+    })
+    // CSRF, the layer after SameSite=Lax: a request that changes something must come from our own pages.
+    // Same rule as the WebSocket gate in app.ts. Browsers always send Origin on a POST, so a request
+    // without one (curl, the tests) does not come from a browser, and CSRF needs the victim's browser.
+    .onBeforeHandle(({ request, status }) => {
+      if (request.method === "GET" || request.method === "HEAD") return;
+      const origin = request.headers.get("origin");
+      if (origin && origin !== new URL(request.url).origin && !origins.has(origin)) return status(403, { error: "ORIGIN_REJECTED" });
     })
     .post("/register", async ({ body, cookie, status }) => {
       const passwordHash = await Bun.password.hash(body.password, HASHING);
@@ -45,16 +62,23 @@ export function auth(db: Db, production = false) {
       cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
       return status(201, toPublic(user));
     }, { body: RegisterBodySchema, response: { 201: PublicUserSchema, 409: t.Union([failure("EMAIL_TAKEN"), failure("USERNAME_TAKEN")]) } })
-    .post("/login", async ({ body, cookie, status }) => {
+    .post("/login", async ({ body, cookie, set, status }) => {
+      // Before anything else, and for unknown emails too: a 429 must not reveal which emails have an account.
+      const wait = limiter.take(body.email);
+      if (wait > 0) {
+        set.headers["retry-after"] = String(Math.ceil(wait / 1000));
+        return status(429, { error: "TOO_MANY_ATTEMPTS" });
+      }
       const user = db.select().from(users).where(eq(users.email, body.email)).get();
       // The same work whether the account exists or not. Accounts made with 42 (M6) have no password and fail too.
       const valid = await Bun.password.verify(body.password, user?.passwordHash ?? await decoy);
       if (!user?.passwordHash || !valid) return status(401, { error: "INVALID_CREDENTIALS" });
+      limiter.clear(body.email);
       // Always a new token, never the one the browser already had (session fixation), whose session ends here.
       deleteSession(db, cookie[name].value);
       cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
       return toPublic(user);
-    }, { body: LoginBodySchema, response: { 200: PublicUserSchema, 401: failure("INVALID_CREDENTIALS") } })
+    }, { body: LoginBodySchema, response: { 200: PublicUserSchema, 401: failure("INVALID_CREDENTIALS"), 429: failure("TOO_MANY_ATTEMPTS") } })
     .post("/logout", ({ cookie, status }) => {
       deleteSession(db, cookie[name].value);
       // Same attributes as when it was set: the browser ignores an expired __Host- cookie without Secure.
