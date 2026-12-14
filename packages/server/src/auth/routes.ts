@@ -58,16 +58,22 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
     })
     .post("/register", async ({ body, cookie, status }) => {
       const passwordHash = await hashing.run(() => Bun.password.hash(body.password, HASHING));
-      let user: User;
+      let created: { user: User; token: string };
       try {
-        user = db.insert(users).values({ email: body.email, username: body.username, passwordHash }).returning().get();
+        // All or nothing: if saving the session fails, no account is left behind without one.
+        created = db.transaction(tx => {
+          const user = tx.insert(users).values({ email: body.email, username: body.username, passwordHash }).returning().get();
+          // As when logging in, the session the browser already had ends here (and stays if anything fails).
+          deleteSession(tx, cookie[name].value);
+          return { user, token: createSession(tx, user.id) };
+        });
       } catch (error) {
         // The UNIQUE indexes decide, not a SELECT beforehand: two simultaneous sign-ups cannot both win.
         if (!(error instanceof Error) || (error as { code?: string }).code !== "SQLITE_CONSTRAINT_UNIQUE") throw error;
         return status(409, { error: error.message.includes("users.email") ? "EMAIL_TAKEN" : "USERNAME_TAKEN" });
       }
-      cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
-      return status(201, toPublic(user));
+      cookie[name].set({ ...attributes, value: created.token, maxAge: SESSION_MAX_AGE });
+      return status(201, toPublic(created.user));
     }, { body: RegisterBodySchema, response: { 201: PublicUserSchema, 409: t.Union([failure("EMAIL_TAKEN"), failure("USERNAME_TAKEN")]) } })
     .post("/login", ({ body, cookie, set, status }) => hashing.run(async () => {
       // Counted inside the gate: a request refused with 503 tried nothing, so it does not use up an attempt.

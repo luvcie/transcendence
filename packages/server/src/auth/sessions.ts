@@ -1,6 +1,10 @@
 import { eq } from "drizzle-orm";
 import { sessions, users, type Db, type User } from "@42tris/db";
 
+// The database, or the tx that db.transaction(tx => …) hands to its function: both run the same queries.
+// Db["transaction"] is the method, its first parameter is that function, and the function's first parameter is tx.
+type Queries = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 // 30 days, in seconds as the cookie's Max-Age wants.
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
 
@@ -12,7 +16,7 @@ const isToken = (value: unknown): value is string => typeof value === "string" &
 export const hashToken = (token: string) => new Bun.CryptoHasher("sha256").update(token).digest("hex");
 
 // Returns the token for the cookie. 32 bytes (256 bits) from the system's secure generator: impossible to guess.
-export function createSession(db: Db, userId: number) {
+export function createSession(db: Queries, userId: number) {
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
   db.insert(sessions).values({ id: hashToken(token), userId, expiresAt: new Date(Date.now() + SESSION_MAX_AGE * 1000) }).run();
   return token;
@@ -31,6 +35,6 @@ export function findSessionUser(db: Db, token: unknown): User | undefined {
   return row?.user;
 }
 
-export function deleteSession(db: Db, token: unknown) {
+export function deleteSession(db: Queries, token: unknown) {
   if (isToken(token)) db.delete(sessions).where(eq(sessions.id, hashToken(token))).run();
 }

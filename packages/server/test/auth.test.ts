@@ -79,6 +79,40 @@ describe("register", () => {
     expect(await broken.json()).toEqual({ error: "INVALID_BODY" });
     expect(count(users)).toBe(0);
   });
+
+  test("if saving the session fails, no account is left behind", async () => {
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    const { db, request, count } = setup();
+    // Every new session fails, as it would with a full disk.
+    db.$client.run("CREATE TRIGGER no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    const failed = await request("POST", "/register", { body: paul });
+    expect(failed.status).toBe(500);
+    expect(failed.headers.getSetCookie()).toEqual([]);
+    expect(count(users)).toBe(0);
+    expect(errors).toHaveBeenCalledTimes(1);
+    // Once the problem is gone, the same sign-up works: the failed one did not keep the email.
+    db.$client.run("DROP TRIGGER no_sessions");
+    expect((await request("POST", "/register", { body: paul })).status).toBe(201);
+  });
+
+  test("ends the session the browser already had", async () => {
+    const { request, count } = setup();
+    const before = cookieOf(await request("POST", "/register", { body: paul }));
+    const response = await request("POST", "/register", { body: { email: "ana@42.fr", username: "ana", password: paul.password }, cookie: before });
+    expect(response.status).toBe(201);
+    expect(count(sessions)).toBe(1);
+    expect((await request("GET", "/me", { cookie: before })).status).toBe(401);
+    expect(await (await request("GET", "/me", { cookie: cookieOf(response) })).json()).toMatchObject({ username: "ana" });
+  });
+
+  test("a refused sign-up keeps the session the browser already had", async () => {
+    const { request, count } = setup();
+    const before = cookieOf(await request("POST", "/register", { body: paul }));
+    const taken = await request("POST", "/register", { body: { ...paul, username: "other" }, cookie: before });
+    expect(taken.status).toBe(409);
+    expect(count(sessions)).toBe(1);
+    expect((await request("GET", "/me", { cookie: before })).status).toBe(200);
+  });
 });
 
 describe("log in", () => {
