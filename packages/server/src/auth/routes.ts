@@ -1,0 +1,69 @@
+import { Elysia, t } from "elysia";
+import { eq } from "drizzle-orm";
+import { users, type Db, type User } from "@42tris/db";
+import { LoginBodySchema, PublicUserSchema, RegisterBodySchema, type PublicUser } from "@42tris/protocol";
+import { createSession, deleteSession, findSessionUser, SESSION_MAX_AGE } from "./sessions";
+
+// OWASP's baseline for argon2id: 19 MiB and 2 passes (about 30 ms). Bun's default, 64 MiB per hash,
+// would let a few simultaneous logins take hundreds of MB on our 512 MB machine.
+const HASHING = { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 } as const;
+
+// Error bodies: { error: "CODE" }. Declared per route so Eden tells the front which codes each one can return.
+const failure = <T extends string>(code: T) => t.Object({ error: t.Literal(code) }, { additionalProperties: false });
+
+const toPublic = (user: User): PublicUser => ({ id: user.id, email: user.email, username: user.username, createdAt: user.createdAt.getTime() });
+
+// POST /api/auth/register, POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me.
+export function auth(db: Db, production = false) {
+  // __Host-: the browser only accepts it with Secure, Path=/ and no Domain, so no other site or subdomain can set it.
+  // Plain http in development cannot carry a Secure cookie, hence the plain name there.
+  const name = production ? "__Host-session" : "session";
+  const attributes = { httpOnly: true, sameSite: "lax", path: "/", secure: production } as const;
+  // Unknown emails are still checked against this hash, so the response time does not tell which emails exist.
+  const decoy = Bun.password.hash(crypto.randomUUID(), HASHING);
+
+  return new Elysia({ prefix: "/api/auth" })
+    .onError(({ code, error, status }) => {
+      // Our own short body instead of Elysia's details, which echo what was sent, passwords included.
+      if (code === "VALIDATION" && error.type === "body") return status(422, { error: "INVALID_BODY", field: error.valueError?.path ?? "" });
+      if (code === "PARSE") return status(400, { error: "INVALID_BODY" });
+      if (code === "NOT_FOUND") return;
+      // Anything else is our fault. The default 500 sends the error message, and a failed query's message lists its values.
+      console.error("Auth request failed:", error instanceof Error ? error.name : code);
+      return status(500, { error: "INTERNAL_ERROR" });
+    })
+    .post("/register", async ({ body, cookie, status }) => {
+      const passwordHash = await Bun.password.hash(body.password, HASHING);
+      let user: User;
+      try {
+        user = db.insert(users).values({ email: body.email, username: body.username, passwordHash }).returning().get();
+      } catch (error) {
+        // The UNIQUE indexes decide, not a SELECT beforehand: two simultaneous sign-ups cannot both win.
+        if (!(error instanceof Error) || (error as { code?: string }).code !== "SQLITE_CONSTRAINT_UNIQUE") throw error;
+        return status(409, { error: error.message.includes("users.email") ? "EMAIL_TAKEN" : "USERNAME_TAKEN" });
+      }
+      cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
+      return status(201, toPublic(user));
+    }, { body: RegisterBodySchema, response: { 201: PublicUserSchema, 409: t.Union([failure("EMAIL_TAKEN"), failure("USERNAME_TAKEN")]) } })
+    .post("/login", async ({ body, cookie, status }) => {
+      const user = db.select().from(users).where(eq(users.email, body.email)).get();
+      // The same work whether the account exists or not. Accounts made with 42 (M6) have no password and fail too.
+      const valid = await Bun.password.verify(body.password, user?.passwordHash ?? await decoy);
+      if (!user?.passwordHash || !valid) return status(401, { error: "INVALID_CREDENTIALS" });
+      // Always a new token, never the one the browser already had (session fixation), whose session ends here.
+      deleteSession(db, cookie[name].value);
+      cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
+      return toPublic(user);
+    }, { body: LoginBodySchema, response: { 200: PublicUserSchema, 401: failure("INVALID_CREDENTIALS") } })
+    .post("/logout", ({ cookie, status }) => {
+      deleteSession(db, cookie[name].value);
+      // Same attributes as when it was set: the browser ignores an expired __Host- cookie without Secure.
+      cookie[name].set({ ...attributes, value: "", maxAge: 0 });
+      return status(204);
+    })
+    .get("/me", ({ cookie, status }) => {
+      const user = findSessionUser(db, cookie[name].value);
+      if (!user) return status(401, { error: "NOT_AUTHENTICATED" });
+      return toPublic(user);
+    }, { response: { 200: PublicUserSchema, 401: failure("NOT_AUTHENTICATED") } });
+}

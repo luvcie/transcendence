@@ -10,7 +10,7 @@ const databasePath = process.env.DATABASE_PATH || resolve(import.meta.dir, "../.
 mkdirSync(dirname(databasePath), { recursive: true });
 // Opened and migrated before listening: a bad path or a failed migration stops the server at startup.
 const db = openDatabase(databasePath);
-const app = createApp({ production: process.env.NODE_ENV === "production", origins: process.env.ALLOWED_ORIGINS?.split(",").map(s => s.trim()).filter(Boolean) })
+const app = createApp({ db, production: process.env.NODE_ENV === "production", origins: process.env.ALLOWED_ORIGINS?.split(",").map(s => s.trim()).filter(Boolean) })
   .listen({ port, hostname: process.env.HOST ?? "127.0.0.1" });
 console.log(`42tris server listening on ${app.server!.url}`);
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, async () => { await app.stop(); db.$client.close(); process.exit(0); });
