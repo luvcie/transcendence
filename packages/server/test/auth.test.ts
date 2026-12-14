@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { openDatabase, sessions, users } from "@42tris/db";
 import { createApp } from "../src/app";
+import { HashGate, ServerBusyError } from "../src/auth/gate";
 import { LoginLimiter } from "../src/auth/limiter";
 
 const paul = { email: "Paul@42.fr", username: "paul_42", password: "correct horse" };
@@ -244,6 +245,82 @@ describe("failed logins", () => {
     const statuses = responses.map(response => response.status);
     expect(statuses.filter(status => status === 401)).toHaveLength(5);
     expect(statuses.filter(status => status === 429)).toHaveLength(15);
+  });
+
+  test("a login refused for lack of room (503) does not use up an attempt", async () => {
+    const { request } = setup();
+    await request("POST", "/register", { body: paul });
+    // 34 logins on other emails take the 2 slots and the 32 places in the queue: Paul's 5 guesses find no room.
+    const others = Array.from({ length: 34 }, (_, i) => request("POST", "/login", { body: { email: `nobody${i}@42.fr`, password: "guess" } }));
+    const guesses = await Promise.all(Array.from({ length: 5 }, () => request("POST", "/login", { body: wrong })));
+    expect(guesses.map(response => response.status)).toEqual([503, 503, 503, 503, 503]);
+    await Promise.all(others);
+    expect((await request("POST", "/login", { body: { email: paul.email, password: paul.password } })).status).toBe(200);
+  });
+});
+
+describe("password hashes", () => {
+  test("past 2 running and 32 waiting, sign-ups get a quick 503", async () => {
+    const { request, count } = setup();
+    const responses = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+      request("POST", "/register", { body: { email: `user${i}@42.fr`, username: `user${i}`, password: paul.password } })));
+    const busy = responses.filter(response => response.status === 503);
+    expect(responses.filter(response => response.status === 201)).toHaveLength(34);
+    expect(busy).toHaveLength(16);
+    for (const response of busy) {
+      expect(await response.json()).toEqual({ error: "SERVER_BUSY" });
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(response.headers.getSetCookie()).toEqual([]);
+    }
+    expect(count(users)).toBe(34);
+  });
+
+  // Work that the test finishes by hand: started lists the jobs that got a slot, finish[i]() ends job i.
+  function jobs(gate: HashGate) {
+    const started: number[] = [];
+    const finish: (() => void)[] = [];
+    const job = (i: number, fail = false) => gate.run(() => {
+      started.push(i);
+      const { promise, resolve, reject } = Promise.withResolvers<number>();
+      finish[i] = () => fail ? reject(new Error("hash failed")) : resolve(i);
+      return promise;
+    });
+    return { started, finish, job };
+  }
+
+  test("the gate runs 2 at a time, the rest in order of arrival, and refuses when the queue is full", async () => {
+    const { started, finish, job } = jobs(new HashGate(2, 3));
+    const results = [0, 1, 2, 3, 4].map(i => job(i));
+    // Refused at once. Not awaited: if the gate were broken, job 5 would never end and the test would hang.
+    let refused: unknown;
+    job(5).catch(error => { refused = error; });
+    await Bun.sleep(0);
+    expect(refused).toBeInstanceOf(ServerBusyError);
+    expect(started).toEqual([0, 1]);
+    // Whichever job ends, the next to start is the one that has waited longest.
+    for (const [done, next] of [[1, 2], [0, 3], [3, 4]] as const) {
+      finish[done]!();
+      await Bun.sleep(0);
+      expect(started.at(-1)).toBe(next);
+    }
+    for (const i of [2, 4]) finish[i]!();
+    expect(await Promise.all(results)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  test("a hash that fails still frees its slot", async () => {
+    const { started, finish, job } = jobs(new HashGate(1, 1));
+    const failing = job(0, true);
+    const waiting = job(1);
+    finish[0]!();
+    await expect(failing).rejects.toThrow("hash failed");
+    await Bun.sleep(0);
+    expect(started).toEqual([0, 1]);
+    finish[1]!();
+    expect(await waiting).toBe(1);
+    // Nothing running and nobody waiting: the next job starts at once.
+    void job(2);
+    expect(started).toEqual([0, 1, 2]);
+    finish[2]!();
   });
 });
 

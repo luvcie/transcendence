@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 import { eq } from "drizzle-orm";
 import { users, type Db, type User } from "@42tris/db";
 import { LoginBodySchema, PublicUserSchema, RegisterBodySchema, type PublicUser } from "@42tris/protocol";
+import { HashGate, ServerBusyError } from "./gate";
 import { LoginLimiter } from "./limiter";
 import { createSession, deleteSession, findSessionUser, SESSION_MAX_AGE } from "./sessions";
 
@@ -30,9 +31,15 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
   // Unknown emails are still checked against this hash, so the response time does not tell which emails exist.
   const decoy = Bun.password.hash(crypto.randomUUID(), HASHING);
   const limiter = new LoginLimiter();
+  // Every hash of a request goes through here: at most 2 at once, 32 waiting (gate.ts).
+  const hashing = new HashGate();
 
   return new Elysia({ prefix: "/api/auth" })
-    .onError(({ code, error, status }) => {
+    .onError(({ code, error, set, status }) => {
+      if (error instanceof ServerBusyError) {
+        set.headers["retry-after"] = "1";
+        return status(503, { error: "SERVER_BUSY" });
+      }
       // Our own short body instead of Elysia's details, which echo what was sent, passwords included.
       if (code === "VALIDATION" && error.type === "body") return status(422, { error: "INVALID_BODY", field: error.valueError?.path ?? "" });
       if (code === "PARSE") return status(400, { error: "INVALID_BODY" });
@@ -50,7 +57,7 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
       if (!origin || (origin !== new URL(request.url).origin && !origins.has(origin))) return status(403, { error: "ORIGIN_REJECTED" });
     })
     .post("/register", async ({ body, cookie, status }) => {
-      const passwordHash = await Bun.password.hash(body.password, HASHING);
+      const passwordHash = await hashing.run(() => Bun.password.hash(body.password, HASHING));
       let user: User;
       try {
         user = db.insert(users).values({ email: body.email, username: body.username, passwordHash }).returning().get();
@@ -62,8 +69,9 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
       cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
       return status(201, toPublic(user));
     }, { body: RegisterBodySchema, response: { 201: PublicUserSchema, 409: t.Union([failure("EMAIL_TAKEN"), failure("USERNAME_TAKEN")]) } })
-    .post("/login", async ({ body, cookie, set, status }) => {
-      // Before anything else, and for unknown emails too: a 429 must not reveal which emails have an account.
+    .post("/login", ({ body, cookie, set, status }) => hashing.run(async () => {
+      // Counted inside the gate: a request refused with 503 tried nothing, so it does not use up an attempt.
+      // First thing in it, and for unknown emails too: a 429 must not reveal which emails have an account.
       const wait = limiter.take(body.email);
       if (wait > 0) {
         set.headers["retry-after"] = String(Math.ceil(wait / 1000));
@@ -78,7 +86,7 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
       deleteSession(db, cookie[name].value);
       cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
       return toPublic(user);
-    }, { body: LoginBodySchema, response: { 200: PublicUserSchema, 401: failure("INVALID_CREDENTIALS"), 429: failure("TOO_MANY_ATTEMPTS") } })
+    }), { body: LoginBodySchema, response: { 200: PublicUserSchema, 401: failure("INVALID_CREDENTIALS"), 429: failure("TOO_MANY_ATTEMPTS") } })
     .post("/logout", ({ cookie, status }) => {
       deleteSession(db, cookie[name].value);
       // Same attributes as when it was set: the browser ignores an expired __Host- cookie without Secure.
