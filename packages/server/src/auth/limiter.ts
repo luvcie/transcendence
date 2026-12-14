@@ -37,10 +37,21 @@ export class LoginLimiter {
     this.attempts.delete(email.toLowerCase());
   }
 
+  // Only when the map is full: one pass clears the finished windows and finds whom to forget if that is not enough.
   private makeRoom(now: number) {
     if (this.attempts.size < MAX_EMAILS) return;
-    for (const [key, entry] of this.attempts) if (now - entry.since >= WINDOW_MS) this.attempts.delete(key);
-    // Still full of recent attempts: forget the oldest (a Map keeps insertion order).
-    if (this.attempts.size >= MAX_EMAILS) this.attempts.delete(this.attempts.keys().next().value!);
+    let fewest: string | undefined;
+    let lowest = Infinity;
+    for (const [key, entry] of this.attempts) {
+      if (now - entry.since >= WINDOW_MS) this.attempts.delete(key);
+      // Strictly fewer: among equals the first one seen stays the pick, the oldest (a Map keeps insertion order).
+      else if (entry.count < lowest) {
+        lowest = entry.count;
+        fewest = key;
+      }
+    }
+    // Still full of recent attempts: forget the email with the fewest. Never simply the oldest, or a flood of
+    // made-up emails with one attempt each would push out an email someone is guessing at, and its count with it.
+    if (this.attempts.size >= MAX_EMAILS) this.attempts.delete(fewest!);
   }
 }

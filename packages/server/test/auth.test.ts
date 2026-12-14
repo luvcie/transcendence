@@ -376,13 +376,30 @@ describe("login limiter", () => {
     const limiter = new LoginLimiter(() => now);
     for (let i = 0; i < 10_000; i++) limiter.take(`user${i}@42.fr`);
     expect(limiter.size).toBe(10_000);
-    // Still within their window: the oldest is forgotten to make room.
+    // Still within their window, all with one attempt: the oldest is forgotten to make room.
     limiter.take("one-more@42.fr");
     expect(limiter.size).toBe(10_000);
+    // user0 was the one: it starts again from zero, with 5 tries before it waits.
+    for (let i = 0; i < 5; i++) expect(limiter.take("user0@42.fr")).toBe(0);
+    expect(limiter.take("user0@42.fr")).toBeGreaterThan(0);
     // Once their window is over, they are all cleared at once.
     now = 15 * 60_000;
     limiter.take("later@42.fr");
     expect(limiter.size).toBe(1);
+  });
+
+  test("made-up emails cannot push out an email someone is guessing at", () => {
+    const limiter = new LoginLimiter(() => 0);
+    // The two oldest entries: Paul's email is locked, Ana's has 4 failures.
+    for (let i = 0; i < 5; i++) limiter.take("paul@42.fr");
+    for (let i = 0; i < 4; i++) limiter.take("ana@42.fr");
+    // Made-up emails with one attempt each fill the map, and keep coming after that.
+    for (let i = 0; i < 10_100; i++) limiter.take(`fake${i}@42.fr`);
+    expect(limiter.size).toBe(10_000);
+    expect(limiter.take("paul@42.fr")).toBe(15 * 60_000);
+    // Ana kept her count too: one more try, then she waits.
+    expect(limiter.take("ana@42.fr")).toBe(0);
+    expect(limiter.take("ana@42.fr")).toBe(15 * 60_000);
   });
 });
 
