@@ -42,12 +42,12 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
       return status(500, { error: "INTERNAL_ERROR" });
     })
     // CSRF, the layer after SameSite=Lax: a request that changes something must come from our own pages.
-    // Same rule as the WebSocket gate in app.ts. Browsers always send Origin on a POST, so a request
-    // without one (curl, the tests) does not come from a browser, and CSRF needs the victim's browser.
+    // Same list as the WebSocket gate in app.ts. Browsers send Origin on every POST, so a request without
+    // one is refused too: our pages never send that, and the check must not depend on which client is asking.
     .onBeforeHandle(({ request, status }) => {
       if (request.method === "GET" || request.method === "HEAD") return;
       const origin = request.headers.get("origin");
-      if (origin && origin !== new URL(request.url).origin && !origins.has(origin)) return status(403, { error: "ORIGIN_REJECTED" });
+      if (!origin || (origin !== new URL(request.url).origin && !origins.has(origin))) return status(403, { error: "ORIGIN_REJECTED" });
     })
     .post("/register", async ({ body, cookie, status }) => {
       const passwordHash = await Bun.password.hash(body.password, HASHING);

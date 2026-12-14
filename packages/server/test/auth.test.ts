@@ -12,10 +12,11 @@ afterEach(() => { spyOn(console, "error").mockRestore(); });
 function setup(production = false) {
   const db = openDatabase(":memory:");
   const app = createApp({ db, production, scheduled: false, ...(production ? { assets: `${import.meta.dir}/fixtures/public` } : {}) });
-  const request = (method: string, path: string, { body, cookie, origin }: { body?: unknown; cookie?: string; origin?: string } = {}) =>
+  // By default the request comes from the server's own page, as a browser on our site sends it. null: no Origin at all.
+  const request = (method: string, path: string, { body, cookie, origin = "http://localhost" }: { body?: unknown; cookie?: string; origin?: string | null } = {}) =>
     app.handle(new Request(`http://localhost/api/auth${path}`, {
       method,
-      headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(cookie && { cookie }), ...(origin && { origin }) },
+      headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(cookie && { cookie }), ...(origin !== null && { origin }) },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     }));
   const count = (table: typeof users | typeof sessions) => db.select().from(table).all().length;
@@ -167,14 +168,17 @@ describe("production", () => {
 describe("cross-site requests", () => {
   const evil = "https://evil.example";
 
-  test("a POST from another site is refused, even with a valid session cookie", async () => {
+  test("a POST from another site, or with no Origin, is refused, even with a valid session cookie", async () => {
     const { request, count } = setup();
     const cookie = cookieOf(await request("POST", "/register", { body: paul }));
-    for (const [path, body] of [["/register", { ...paul, email: "other@42.fr", username: "other" }], ["/login", { email: paul.email, password: paul.password }], ["/logout", undefined]] as const) {
-      const response = await request("POST", path, { body, cookie, origin: evil });
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({ error: "ORIGIN_REJECTED" });
-      expect(response.headers.getSetCookie()).toEqual([]);
+    // "null" is what a sandboxed page or a no-referrer form sends; no header at all is not a page of ours either.
+    for (const origin of [evil, "null", null]) {
+      for (const [path, body] of [["/register", { ...paul, email: "other@42.fr", username: "other" }], ["/login", { email: paul.email, password: paul.password }], ["/logout", undefined]] as const) {
+        const response = await request("POST", path, { body, cookie, origin });
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({ error: "ORIGIN_REJECTED" });
+        expect(response.headers.getSetCookie()).toEqual([]);
+      }
     }
     // Nothing happened: no new account, and the forged logout did not end the session.
     expect(count(users)).toBe(1);
