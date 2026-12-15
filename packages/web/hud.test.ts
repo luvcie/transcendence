@@ -31,7 +31,7 @@ function harness(mode: "zen" | "sprint" = "sprint") {
     zenStatus: "zen-status", resultPanel: "sprint-result", watchReplayButton: "watch-replay-button",
     navSettingsButton: "nav-settings-button", canvas: "board", holdCanvas: "hold-preview", nextCanvas: "next-preview",
     status: "status", countdownOverlay: "sprint-countdown",
-    settingsDialog: "settings-dialog", pauseDialog: "pause-dialog",
+    settingsDialog: "settings-dialog", pauseDialog: "pause-dialog", accountDialog: "account-dialog",
   };
   const solo = new Singleplayer(mode, 108, 0);
   const pressed = new Map();
@@ -246,7 +246,8 @@ test("Sprint keeps its clock running while Settings is open and releases held in
   Object.assign(context, {
     restartOnFinesseFault: () => false,
     releaseSoloControls: appFunction("releaseSoloControls", "\nfunction focusView", context),
-    resume: appFunction("resume", "\nlet settingsFromMenu", context),
+    resume: appFunction("resume", "\n// Before a dialog covers the game", context),
+    holdGame: appFunction<[boolean]>("holdGame", "\nlet settingsFromMenu", context),
   });
   const open = appFunction<[boolean]>("openSettings", "\nfunction closeSettings", context);
   const close = appFunction("closeSettings", "\nasync function launchMode", context);

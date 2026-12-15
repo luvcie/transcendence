@@ -119,8 +119,9 @@ Normal entry creates no Game. Invitation links and reserved sessions enter onlin
 play directly. The homepage places Tetorisu Editor in a Tools section under the
 singleplayer chooser. The editor and Minolens keep their direct URLs. An online
 room stays connected when the player moves to the chooser or opens the editor.
-The header's Guest disclosure and disabled community controls show planned
-account and social entry points. Online guest names still come from the session.
+The header's account menu shows the signed-in username, or Guest, and offers
+Sign in or Log out. Its Profile entry and the disabled community controls show
+planned social entry points. Online guest names still come from the session.
 Lobby and waiting views hide gameplay. Preparation, countdown, play,
 reconnection and results retain the board stage. A lost socket keeps the last
 checkpoint visible until the server supplies a replacement or ends the match.
@@ -139,7 +140,8 @@ Sprint continues running.
 View changes update the navigation and focus the view heading, unless a menu is
 open. Native controls retain their keyboard behavior. Closing a gameplay dialog
 returns focus to the game. Menus and focus loss release online controls without
-pausing the session. Zen pauses, and Sprint keeps running when Settings opens.
+pausing the session. Zen pauses, and Sprint keeps running when Settings or the
+account dialog opens.
 CSS sizes boards from the remaining gameplay area, preserving equal duel boards
 and a larger local board in groups.
 
@@ -150,12 +152,12 @@ and existing package tests are the authority when these documents disagree.
 
 ## Frontend framework and database
 
-The singleplayer mode select and Audio settings use Solid 2.0 on Vite. Elysia is
-the only server. The plan is to build new screens such as accounts, profiles and
-leaderboards in Solid 2.0 and migrate existing screens over time. The game views,
+The singleplayer mode select, Audio settings and the account menu and dialog use
+Solid 2.0 on Vite. Elysia is the only server. The plan is to build new screens such
+as profiles and leaderboards in Solid 2.0 and migrate existing screens over time. The game views,
 editor and Minolens use vanilla TypeScript.
 
-Game, Session, SoundPlayer and SkinState remain the source of truth. Add an adapter
+Game, Session, SoundPlayer, SkinState and AccountState remain the source of truth. Add an adapter
 only where a component reads live state. Subscribe through the class's own events
 or callbacks and expose the state the screen reads. Each DOM element has one owner.
 The shell manages each Solid container and its visibility. The chooser mounts when
@@ -172,11 +174,21 @@ sheet fails. The Solid component subscribes after mount and releases both its
 skin and resolution subscriptions on disposal.
 [`onSettled`](https://docs.solidjs.com/reference/solid-js/lifecycle-actions/on-settled/)
 
+`AccountState` holds the signed-in player and calls `/api/auth` through Eden. The
+login session is the HttpOnly cookie, which the browser sends: the page never sees
+the token. The account menu and dialog subscribe to it. The page asks `/me` on
+startup, and a failed request keeps the player it already shows. The dialog checks
+each field with the server's own schemas before it sends anything. It shows the
+server's answer next to the field it concerns, or above the buttons. The account
+dialog is a native `<dialog>` that holds the game like Settings.
+[Account views](../packages/web/src/account)
+
 The home chooser is the first Solid screen. The pinned Solid Vite plugin supports
 Vite 8 and 9. Keep Vite and the Solid packages pinned to exact versions during the
 migration. `bun run check` type-checks TSX. The existing `bun test` setup covers the
 shared contract, package logic and extraction of control state styles.
-`bun run test:browser` exercises the built chooser and Audio controls in Chromium.
+`bun run test:browser` exercises the built chooser, Audio controls and account
+menu and dialog in Chromium.
 [Browser test setup](../README.md#checks-and-production)
 
 Kobalte 2.0 supplies the chooser's Cards, Buttons, Checkboxes and back-button
@@ -204,6 +216,12 @@ checks when upgrading. [Alpha.5 release and source](https://github.com/kobaltede
   supported keyboard selection in Chromium, with a Solid development diagnostic
   on selection. A portalled Select nested in the alpha's modal Dialog opened,
   but the dialog hid its option list from the accessibility tree. [Kobalte issue #766](https://github.com/kobaltedev/kobalte/issues/766)
+- Account forms use a shared native text field. TextField worked in Chromium,
+  but every field logged Solid development diagnostics. Its root and error
+  message read the value and validation state outside a tracking scope when they
+  mounted, and an effect relay warning followed each validation change. The
+  native field ties its label, hint and error to the input with `for`,
+  `aria-describedby` and `aria-invalid`. [TextField source](https://github.com/kobaltedev/kobalte/tree/e336494b8c2cffa4862eaac1673f54e133338d4e/packages/core/src/text-field)
 
 The shared CSS theme defines semantic `--ui-*` values at the root so controls
 and portalled popups inherit the same defaults. Wind4 maps those values to named
