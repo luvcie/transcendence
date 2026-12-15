@@ -1182,12 +1182,8 @@
           </div>
           <details class="guest-menu" id="guest-menu">
             <summary>Guest</summary>
-            <div class="guest-menu-panel" role="group" aria-label="Guest account">
-              <span class="planned-status" id="account-planned">Planned</span>
-              <button type="button" disabled aria-describedby="account-planned">Profile</button>
-              <button type="button" disabled aria-describedby="account-planned">Sign in</button>
-              <button type="button" disabled aria-describedby="account-planned">Log out</button>
-            </div>
+            <!-- src/account/account-menu.tsx fills the name and the panel -->
+            <div class="guest-menu-panel" role="group" aria-label="Account"></div>
           </details>
           <button id="nav-settings-button" aria-label="Settings" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> <span class="settings-label">Settings</span></button>
         </div>
@@ -1415,6 +1411,8 @@
         <button id="pause-home-button">Mode selection</button>
       </div>
     </dialog>
+    <!-- src/account/account-dialog.tsx fills it -->
+    <dialog id="account-dialog" aria-labelledby="account-title" class="u-w-[min(400px,calc(100vw-64px))]"></dialog>
     <dialog id="settings-dialog" aria-labelledby="settings-title">
       <h1 id="settings-title">Settings</h1>
       <div role="tablist" aria-label="Settings sections">

@@ -10,6 +10,7 @@
   --ui-control-radius: 0px;
   --ui-accent: #22d3ee;
   --ui-accent-hover: #75e6f4;
+  --ui-danger: #f87171;
   --ui-on-accent: #111;
   --ui-focus: var(--ui-accent);
 }

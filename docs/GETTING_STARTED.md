@@ -84,7 +84,8 @@ introduces Solid 2.0, Kobalte 2.0 alpha and UnoCSS Wind4 for mode selection and
 Audio settings. It also adds a shared UI foundation and browser tests. The game
 engine remains independent of the UI framework, and gameplay still uses Canvas.
 
-Accounts, profiles, friends and persistent statistics are planned. The plan in
+You can create an account and sign in from the header's menu. Profiles, friends
+and persistent statistics are planned. The plan in
 PR #5 proposes SQLite with Drizzle for storage and Caddy for HTTPS in Docker
 Compose. None is needed to run the current app. See the PR's project plan and
 the [architecture notes](ARCHITECTURE.md) for the decisions and open questions.
