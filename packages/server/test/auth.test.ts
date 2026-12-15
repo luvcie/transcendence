@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { openDatabase, sessions, users } from "@42tris/db";
 import { createApp } from "../src/app";
 import { HashGate, ServerBusyError } from "../src/auth/gate";
 import { LoginLimiter } from "../src/auth/limiter";
+import { deleteExpiredSessions, sweepExpiredSessions } from "../src/auth/sessions";
 
 const paul = { email: "Paul@42.fr", username: "paul_42", password: "correct horse" };
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
@@ -172,6 +173,77 @@ describe("sessions", () => {
     db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) }).run();
     expect((await request("GET", "/me", { cookie })).status).toBe(401);
     expect(count(sessions)).toBe(0);
+  });
+});
+
+describe("expired sessions cleanup", () => {
+  const HOUR = 60 * 60 * 1000;
+  // Fake timers: an hour passes in an instant, and Date.now() moves with it.
+  afterEach(() => { jest.useRealTimers(); });
+
+  // One account with sessions expiring at the given times, written straight into the database.
+  function withSessions(...expiries: number[]) {
+    const db = openDatabase(":memory:");
+    const { id } = db.insert(users).values({ email: paul.email, username: paul.username }).returning().get();
+    const add = (...times: number[]) => {
+      for (const time of times) db.insert(sessions).values({ id: `session-${time}`, userId: id, expiresAt: new Date(time) }).run();
+    };
+    add(...expiries);
+    // The expiry times of the sessions still there, oldest first.
+    const left = () => db.select().from(sessions).all().map(row => row.expiresAt.getTime()).sort((a, b) => a - b);
+    return { db, add, left };
+  }
+
+  test("deletes only the sessions whose expiry has passed, expiring now included as for /me", () => {
+    const now = Date.now();
+    const { db, left } = withSessions(now - 1, now, now + 1);
+    deleteExpiredSessions(db, now);
+    expect(left()).toEqual([now + 1]);
+  });
+
+  test("sweeps at once, then every hour, until it is stopped", () => {
+    jest.useFakeTimers();
+    const now = Date.now();
+    const { db, add, left } = withSessions(now - 1, now + HOUR / 2);
+    const stop = sweepExpiredSessions(db);
+    // At once: what expired while the server was off.
+    expect(left()).toEqual([now + HOUR / 2]);
+    // Expired after half an hour, but nothing looks before the next sweep, an hour after the first.
+    jest.advanceTimersByTime(HOUR - 1);
+    expect(left()).toEqual([now + HOUR / 2]);
+    jest.advanceTimersByTime(1);
+    expect(left()).toEqual([]);
+    // Stopped: no timer left, and an expired session stays.
+    stop();
+    expect(jest.getTimerCount()).toBe(0);
+    add(Date.now());
+    jest.advanceTimersByTime(2 * HOUR);
+    expect(left()).toHaveLength(1);
+  });
+
+  test("a failed sweep is logged, never thrown: thrown from a timer, it would stop the server", () => {
+    jest.useFakeTimers();
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    const { db } = withSessions();
+    db.$client.close();
+    // The first sweep, at once, fails, and so does the next one an hour later.
+    const stop = sweepExpiredSessions(db);
+    jest.advanceTimersByTime(HOUR);
+    stop();
+    expect(logged).toHaveBeenCalledTimes(2);
+    expect(logged.mock.calls.map(call => call[0])).toEqual(["Session cleanup failed:", "Session cleanup failed:"]);
+  });
+
+  test("the server sweeps from listen until stop", async () => {
+    jest.useFakeTimers();
+    const { db, add, left } = withSessions(Date.now() - 1);
+    const app = createApp({ db, scheduled: false }).listen({ port: 0, hostname: "127.0.0.1" });
+    const afterListen = left();
+    await app.stop();
+    expect(afterListen).toEqual([]);
+    add(Date.now());
+    jest.advanceTimersByTime(HOUR);
+    expect(left()).toHaveLength(1);
   });
 });
 

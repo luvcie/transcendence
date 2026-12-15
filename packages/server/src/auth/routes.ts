@@ -4,7 +4,7 @@ import { users, type Db, type User } from "@42tris/db";
 import { LoginBodySchema, PublicUserSchema, RegisterBodySchema, type PublicUser } from "@42tris/protocol";
 import { HashGate, ServerBusyError } from "./gate";
 import { LoginLimiter } from "./limiter";
-import { createSession, deleteSession, findSessionUser, SESSION_MAX_AGE } from "./sessions";
+import { createSession, deleteSession, findSessionUser, SESSION_MAX_AGE, sweepExpiredSessions } from "./sessions";
 
 // OWASP's baseline for argon2id: 19 MiB and 2 passes (about 30 ms). Bun's default, 64 MiB per hash,
 // would let a few simultaneous logins take hundreds of MB on our 512 MB machine.
@@ -33,8 +33,13 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
   const limiter = new LoginLimiter();
   // Every hash of a request goes through here: at most 2 at once, 32 waiting (gate.ts).
   const hashing = new HashGate();
+  let stopSweep: (() => void) | undefined;
 
   return new Elysia({ prefix: "/api/auth" })
+    // Expired sessions are deleted while the server listens, and the timer ends with it (main.ts stops the app
+    // before closing the database). app.handle() alone, as in most tests, starts nothing.
+    .onStart(() => { stopSweep = sweepExpiredSessions(db); })
+    .onStop(() => { stopSweep?.(); })
     .onError(({ code, error, set, status }) => {
       if (error instanceof ServerBusyError) {
         set.headers["retry-after"] = "1";
