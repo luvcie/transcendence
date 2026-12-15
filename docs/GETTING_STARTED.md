@@ -29,12 +29,13 @@ server with Bun's watch mode and the Vite frontend. The backend listens on
 port, update the [Vite proxy](../packages/web/vite.config.ts) too.
 
 You don't need Docker, a database server, an `.env` file or extra configuration
-for local development. The server keeps user accounts in SQLite: on startup it
-creates `data/42tris.db` (ignored by git) and applies any pending migrations.
-To use another file, set `DATABASE_PATH` to an absolute path: the server starts
-from `packages/server`, so a relative path would point inside that folder. Rooms
-and sessions are kept in server memory and disappear when the server restarts.
-Stop the development servers with `Ctrl+C`.
+for local development. The server keeps user accounts and login sessions in
+SQLite: on startup it creates `data/42tris.db` (ignored by git) and applies any
+pending migrations, so you stay logged in across restarts. To use another file,
+set `DATABASE_PATH` to an absolute path: the server starts from
+`packages/server`, so a relative path would point inside that folder. Game rooms
+and guest sessions are kept in server memory and disappear when the server
+restarts. Stop the development servers with `Ctrl+C`.
 
 ## Repository structure
 
