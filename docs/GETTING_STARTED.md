@@ -28,9 +28,14 @@ server with Bun's watch mode and the Vite frontend. The backend listens on
 `127.0.0.1:3000`; Vite proxies `/api` and `/ws` to it. If you change the backend
 port, update the [Vite proxy](../packages/web/vite.config.ts) too.
 
-You don't need Docker, a database, an `.env` file or extra configuration for
-local development. Rooms and sessions are kept in server memory and disappear
-when the server restarts. Stop the development servers with `Ctrl+C`.
+You don't need Docker, a database server, an `.env` file or extra configuration
+for local development. The server keeps user accounts and login sessions in
+SQLite: on startup it creates `data/42tris.db` (ignored by git) and applies any
+pending migrations, so you stay logged in across restarts. To use another file,
+set `DATABASE_PATH` to an absolute path: the server starts from
+`packages/server`, so a relative path would point inside that folder. Game rooms
+and guest sessions are kept in server memory and disappear when the server
+restarts. Stop the development servers with `Ctrl+C`.
 
 ## Repository structure
 
@@ -41,6 +46,7 @@ dependencies to share local TypeScript code without publishing it.
 ```text
 packages/
   core/
+  db/
   match/
   protocol/
   replay/
@@ -52,6 +58,7 @@ docs/
 | Area | Package |
 | --- | --- |
 | Pieces, movement, timing, clears or attacks | [core](../packages/core/) |
+| Account tables, migrations or the SQLite connection | [db](../packages/db/) |
 | Garbage routing, rounds, scores or prediction rules | [match](../packages/match/) |
 | WebSocket message shapes or the typed client | [protocol](../packages/protocol/) |
 | Recording, replay playback or verification | [replay](../packages/replay/) |
