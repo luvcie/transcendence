@@ -41,5 +41,6 @@ export function decodeServerMessage(data: unknown): ServerMessage | null {
   return serverMessage.Check(value) ? value : null;
 }
 
-export const createClient = (origin: string) => treaty<App>(origin);
+// fetcher: the browser's fetch by default; tests pass their own to answer without a server.
+export const createClient = (origin: string, fetcher?: typeof fetch) => treaty<App>(origin, { fetcher });
 export type { App };
