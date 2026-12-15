@@ -105,7 +105,8 @@ export function mountAccountDialog(dialog: HTMLDialogElement, props: AccountDial
       </div>
       <p class="u-m-0 u-flex u-flex-wrap u-items-center u-gap-[8px] u-text-ui-muted">
         {mode() === "login" ? "New to 42tris?" : "Already have an account?"}
-        <Button onClick={switchMode}>{mode() === "login" ? "Create an account" : "Sign in instead"}</Button>
+        {/* An answer belongs to the form that sent it, so the mode waits for it like the submit button. */}
+        <Button disabled={pending()} onClick={switchMode}>{mode() === "login" ? "Create an account" : "Sign in instead"}</Button>
       </p>
     </form>
   </>, dialog);

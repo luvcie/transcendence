@@ -1,7 +1,8 @@
 import { expect, test as base, type Page } from "@playwright/test";
 
 const paul = { id: 1, email: "paul@42.fr", username: "paul", createdAt: 1_765_800_000_000 };
-type Reply = { status: number; body?: unknown; headers?: Record<string, string> } | "offline";
+// until: the reply waits for it, so a test can look at the page while its request is out.
+type Reply = { status: number; body?: unknown; headers?: Record<string, string>; until?: Promise<void> } | "offline";
 
 // Every test fails on a page error or a console error. The browser itself logs one line for each HTTP error
 // answer and each failed request; under /api/auth those are the answers a test chose, like a guest's 401 from /me.
@@ -31,6 +32,7 @@ async function serveAuth(page: Page, replies: Partial<Record<"me" | "login" | "r
     const reply = queue?.length ? queue.shift()! : path === "me" ? { status: 401, body: { error: "NOT_AUTHENTICATED" } } : undefined;
     if (!reply) return route.fulfill({ status: 599, body: `unexpected request to ${path}` });
     if (reply === "offline") return route.abort("internetdisconnected");
+    await reply.until;
     return route.fulfill({ status: reply.status, json: reply.body, headers: reply.headers });
   });
   return requests;
@@ -160,6 +162,25 @@ test("the server's answers become messages the player can act on", async ({ page
   await expect(email).toHaveAttribute("aria-invalid", "true");
   await expect(email).toHaveAccessibleDescription("An account already uses this email.");
   await expect(email).toBeFocused();
+});
+
+test("the form keeps its mode until the server answers", async ({ page }) => {
+  let answer!: () => void;
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  await serveAuth(page, { login: [{ status: 401, body: { error: "INVALID_CREDENTIALS" }, until: answered }] });
+  await page.goto("/");
+  await openSignIn(page);
+  await dialog(page).getByLabel("Email").fill("paul@42.fr");
+  await dialog(page).getByLabel("Password").fill("wrong password");
+  await page.keyboard.press("Enter");
+
+  const switchMode = dialog(page).getByRole("button", { name: "Create an account" });
+  await expect(dialog(page).locator("form")).toHaveAttribute("aria-busy", "true");
+  await expect(switchMode).toBeDisabled();
+  answer();
+  await expect(dialog(page).getByRole("alert")).toHaveText("Wrong email or password.");
+  await expect(page.getByRole("dialog", { name: "Sign in" })).toBeVisible();
+  await expect(switchMode).toBeEnabled();
 });
 
 test("a saved session shows on load, and a log out that cannot reach the server keeps it", async ({ page }) => {
