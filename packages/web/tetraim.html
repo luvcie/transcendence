@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/webp" href="/favicon.webp" />
+    <meta name="theme-color" content="#0c0f1c" />
+    <title>Tetraim · 42tris</title>
+  </head>
+  <body>
+    <main id="lobby" class="lobby">
+      <header class="lobby-header">
+        <a class="back-link" href="/">← 42tris</a>
+      </header>
+      <section class="lobby-card" aria-labelledby="tetraim-title">
+        <h1 id="tetraim-title" class="lobby-title">TETRAIM</h1>
+        <p class="lobby-tagline">1v1 arena shooter. You are an I piece. First to 10 frags wins.</p>
+
+        <form id="lobby-form" class="lobby-form">
+          <label class="field">
+            <span>Name</span>
+            <input id="player-name" name="name" maxlength="16" autocomplete="nickname" spellcheck="false" />
+          </label>
+          <div class="lobby-actions">
+            <button type="submit" class="button primary" data-mode="quick">Quick match</button>
+            <button type="button" class="button" data-mode="create">Create private room</button>
+          </div>
+          <div class="join-row">
+            <label class="field">
+              <span>Room code</span>
+              <input id="room-code" name="code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC234" />
+            </label>
+            <button type="button" class="button" data-mode="join">Join</button>
+          </div>
+          <p id="lobby-status" class="lobby-status" role="status" aria-live="polite"></p>
+        </form>
+
+        <details class="settings">
+          <summary>Settings</summary>
+          <div class="settings-grid">
+            <label class="field">
+              <span>Mouse sensitivity <output id="sens-value"></output></span>
+              <input id="sensitivity" type="range" min="0.2" max="4" step="0.05" />
+            </label>
+            <label class="field">
+              <span>Field of view <output id="fov-value"></output></span>
+              <input id="fov" type="range" min="80" max="120" step="1" />
+            </label>
+            <label class="field">
+              <span>Volume <output id="volume-value"></output></span>
+              <input id="volume" type="range" min="0" max="1" step="0.05" />
+            </label>
+            <label class="check">
+              <input id="antialias" type="checkbox" />
+              <span>Anti-aliasing (turn off on slow machines)</span>
+            </label>
+          </div>
+        </details>
+
+        <dl class="controls">
+          <div><dt>Move</dt><dd>WASD / arrows</dd></div>
+          <div><dt>Jump</dt><dd>Space</dd></div>
+          <div><dt>Shoot</dt><dd>Left click</dd></div>
+          <div><dt>Weapons</dt><dd>1 2 3, Q, wheel</dd></div>
+          <div><dt>Release mouse</dt><dd>Esc</dd></div>
+        </dl>
+      </section>
+    </main>
+
+    <div id="arena" class="arena" hidden>
+      <canvas id="arena-canvas" class="arena-canvas" tabindex="-1" aria-label="Tetraim arena"></canvas>
+      <div class="hud" aria-hidden="true">
+        <div class="crosshair"></div>
+        <div class="hitmarker" data-hitmarker hidden></div>
+        <div class="vignette" data-vignette></div>
+        <div class="scoreboard">
+          <span class="score-name me" data-name-me></span>
+          <span class="score me" data-score-me>0</span>
+          <span class="score-sep">:</span>
+          <span class="score them" data-score-them>0</span>
+          <span class="score-name them" data-name-them></span>
+        </div>
+        <ul class="feed" data-feed></ul>
+        <p class="center-message" data-center hidden></p>
+        <div class="health"><span class="health-value" data-hp-value>100</span><span class="health-bar"><span data-hp-fill></span></span></div>
+        <ol class="weapons" data-weapons></ol>
+        <p class="net-stats" data-stats></p>
+        <p class="room-code">Room <span data-room-code></span></p>
+      </div>
+      <div id="arena-overlay" class="arena-overlay">
+        <div class="overlay-card">
+          <h2 id="overlay-title">Click to play</h2>
+          <p id="overlay-text"></p>
+          <div class="overlay-actions">
+            <button type="button" class="button primary" id="overlay-play">Play</button>
+            <button type="button" class="button" id="overlay-rematch" hidden>Rematch</button>
+            <button type="button" class="button" id="overlay-copy" hidden>Copy invite link</button>
+            <button type="button" class="button" id="overlay-leave">Leave</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/tetraim/main.ts"></script>
+  </body>
+</html>

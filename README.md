@@ -20,6 +20,7 @@ Accounts, stats and the remaining UI migration are planned. See
 | [protocol](packages/protocol/) | Runtime message schemas, shared transport types and the Eden client entry point. |
 | [replay](packages/replay/) | Sprint and competitive match recording, deterministic verification and playback. |
 | [server](packages/server/) | Guest sessions, rooms, authoritative matches, reconnect handling and production static serving. |
+| [tetraim](packages/tetraim/) | Tetraim arena shooter: shared movement and hitscan simulation, msgpack protocol, prediction/interpolation helpers and the Colyseus room. |
 | [web](packages/web/) | Browser input, prediction reconciliation, room UI, settings and Canvas rendering. |
 
 ## Setup and development
@@ -79,6 +80,28 @@ Opening the homepage from multiplayer keeps the online session connected and
 playing. Return through Multiplayer, or choose a local mode to leave through
 the existing acknowledged leave/forfeit flow. Opening settings in an online
 match releases local controls without pausing the room.
+
+## Tetraim
+
+Tetraim is a separate 1v1 arena FPS reached from the Arena card on the home
+screen (`/tetraim`). Players are blue I tetrominoes; the three hitscan weapons
+are T, S and L tetrominoes. First to 10 frags wins. Invite links look like
+`/tetraim?room=ABC234`.
+
+- **Rendering:** Babylon.js, loaded only on the Tetraim page. The arena is one
+  mesh and one draw call with a custom outlined-cube shader. Resolution scales
+  down automatically when the frame rate drops below 55 fps.
+- **Server:** a Colyseus room (`packages/tetraim/src/server`) mounted under
+  `/colyseus` on the same Elysia server and port. It runs a fixed 60 Hz
+  simulation and sends 30 Hz snapshots. Every message is MessagePack bytes of
+  quantised integers, about 25 bytes per player per snapshot.
+- **Physics:** a Rapier world holds the arena and hitboxes and does the
+  hitscan raycasts. Movement is a deterministic box sweep shared by the
+  server and the client.
+- **Netcode:** client-side prediction with reconciliation and smoothed
+  corrections, entity interpolation with a jitter-adaptive delay, and lag
+  compensation that rewinds the target up to 250 ms to the tick the shooter
+  saw.
 
 ## Multiplayer diagnostics
 

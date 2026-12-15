@@ -1,0 +1,51 @@
+/** Fixed simulation rate shared by the server and client prediction. */
+export const TICK_RATE = 60;
+export const TICK_MS = 1000 / TICK_RATE;
+export const DT = 1 / TICK_RATE;
+
+/** The server sends a snapshot every SNAPSHOT_EVERY ticks (30 Hz). */
+export const SNAPSHOT_EVERY = 2;
+
+/** Lag compensation never rewinds further than this (250 ms). */
+export const MAX_REWIND_TICKS = 15;
+/** Ring buffer length for lag compensation history; must exceed MAX_REWIND_TICKS. */
+export const HISTORY_TICKS = 64;
+
+/** Inputs a client may bank before the server drops them (absorbs jitter, caps speed hacks). */
+export const MAX_INPUT_TOKENS = 8;
+export const MAX_QUEUED_INPUTS = 32;
+
+/** The player is an upright I tetromino: four 0.5 m cubes stacked, 2 m tall. */
+export const CELL = 0.5;
+export const PLAYER_HALF_WIDTH = CELL / 2;
+export const PLAYER_HALF_HEIGHT = CELL * 2;
+/** Eye height above the collider centre: middle of the top cube. */
+export const EYE_OFFSET = CELL * 1.5;
+/** Anything above this offset from the centre is the head cube. */
+export const HEAD_OFFSET = CELL;
+
+export const MOVE_SPEED = 7.5;
+export const GROUND_ACCEL = 70;
+export const AIR_ACCEL = 18;
+export const GRAVITY = 22;
+export const JUMP_SPEED = 7.4;
+export const MAX_FALL_SPEED = 40;
+export const KILL_Y = -30;
+
+export const MAX_HP = 100;
+export const FRAG_LIMIT = 10;
+export const RESPAWN_TICKS = 2 * TICK_RATE;
+export const COUNTDOWN_TICKS = 3 * TICK_RATE;
+export const SPAWN_PROTECTION_TICKS = TICK_RATE;
+
+export const MAX_PITCH = Math.PI / 2 - 0.01;
+
+/** Input buttons, packed in a bitmask. */
+export const Button = {
+  Forward: 1,
+  Back: 2,
+  Left: 4,
+  Right: 8,
+  Jump: 16,
+  Fire: 32,
+} as const;

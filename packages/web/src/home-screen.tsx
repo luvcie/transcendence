@@ -103,9 +103,11 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
   const [options, setOptions] = createSignal(() => props.preferences.getSnapshot());
   onSettled(() => props.preferences.subscribe(setOptions));
   let singleplayer!: HTMLElement;
+  let arena!: HTMLElement;
 
   onSettled(() => {
-    const icons = Array.from(singleplayer.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]"), canvas => ({
+    const canvases = [...singleplayer.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]"), ...arena.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]")];
+    const icons = canvases.map(canvas => ({
       canvas, context: canvas.getContext("2d"), piece: Number(canvas.dataset.piece) as PieceId,
     }));
     const skins = props.skins;
@@ -151,6 +153,18 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
           Sound on finesse fault
         </CheckboxField>
       </ModeCard>
+    </section>
+    <section ref={arena} class="u-grid u-grid-rows-subgrid u-row-span-2" aria-labelledby="home-arena-title">
+      <h2 id="home-arena-title" class="menu-label">Arena</h2>
+      {/* Tetraim is its own page (Babylon.js, Colyseus), so this is a plain link. */}
+      <a id="tetraim-link" class="ui-button u-control-focus mode-card-front home-tool-link" data-appearance="card" href="/tetraim">
+        <ModeIcon piece={Piece.I} />
+        <span class="u-grid u-gap-[4px]">
+          <span class="u-card-title">Tetraim</span>
+          <span class="home-card-description u-leading-[1.5]">1v1 arena shooter. You are an I piece; your guns are tetrominoes.</span>
+        </span>
+        <span class="u-text-ui-accent" aria-hidden="true">→</span>
+      </a>
     </section>
     <section class="u-grid u-grid-rows-subgrid u-row-span-2" aria-labelledby="home-tools-title">
       <h2 id="home-tools-title" class="menu-label">Tools</h2>
