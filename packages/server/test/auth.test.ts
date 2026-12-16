@@ -22,7 +22,14 @@ function setup(production = false) {
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     }));
   const count = (table: typeof users | typeof sessions) => db.select().from(table).all().length;
-  return { db, request, count };
+  // Who /me says the cookie belongs to: the public user, or null for a guest. Always a 200, never kept by a cache.
+  const me = async (cookie?: string, origin?: string) => {
+    const response = await request("GET", "/me", { cookie, origin });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return (await response.json()).user;
+  };
+  return { db, request, count, me };
 }
 
 // "session=<token>; Max-Age=…; Path=/; …" → "session=<token>", what the browser sends back.
@@ -31,7 +38,7 @@ const tokenOf = (cookie: string) => cookie.slice(cookie.indexOf("=") + 1);
 
 describe("register", () => {
   test("creates the account, logs it in and never shows the password hash", async () => {
-    const { db, request } = setup();
+    const { db, request, me } = setup();
     const response = await request("POST", "/register", { body: paul });
     expect(response.status).toBe(201);
     const body = await response.json();
@@ -42,8 +49,7 @@ describe("register", () => {
     const stored = db.select().from(users).get()!;
     expect(stored.passwordHash).toStartWith("$argon2id$v=19$m=19456,t=2,p=1$");
     expect(stored.passwordHash).not.toContain(paul.password);
-    const me = await request("GET", "/me", { cookie: cookieOf(response) });
-    expect(await me.json()).toEqual(body);
+    expect(await me(cookieOf(response))).toEqual(body);
   });
 
   test("refuses an email or a username already taken, whatever the case", async () => {
@@ -97,28 +103,28 @@ describe("register", () => {
   });
 
   test("ends the session the browser already had", async () => {
-    const { request, count } = setup();
+    const { request, count, me } = setup();
     const before = cookieOf(await request("POST", "/register", { body: paul }));
     const response = await request("POST", "/register", { body: { email: "ana@42.fr", username: "ana", password: paul.password }, cookie: before });
     expect(response.status).toBe(201);
     expect(count(sessions)).toBe(1);
-    expect((await request("GET", "/me", { cookie: before })).status).toBe(401);
-    expect(await (await request("GET", "/me", { cookie: cookieOf(response) })).json()).toMatchObject({ username: "ana" });
+    expect(await me(before)).toBeNull();
+    expect(await me(cookieOf(response))).toMatchObject({ username: "ana" });
   });
 
   test("a refused sign-up keeps the session the browser already had", async () => {
-    const { request, count } = setup();
+    const { request, count, me } = setup();
     const before = cookieOf(await request("POST", "/register", { body: paul }));
     const taken = await request("POST", "/register", { body: { ...paul, username: "other" }, cookie: before });
     expect(taken.status).toBe(409);
     expect(count(sessions)).toBe(1);
-    expect((await request("GET", "/me", { cookie: before })).status).toBe(200);
+    expect(await me(before)).toMatchObject({ username: "paul_42" });
   });
 });
 
 describe("log in", () => {
   test("opens a new session with the right password, whatever the email case", async () => {
-    const { request, count } = setup();
+    const { request, count, me } = setup();
     const registered = cookieOf(await request("POST", "/register", { body: paul }));
     const response = await request("POST", "/login", { body: { email: "paul@42.FR", password: paul.password } });
     expect(response.status).toBe(200);
@@ -127,7 +133,7 @@ describe("log in", () => {
     expect(cookie).toStartWith("session=");
     expect(cookie).not.toBe(registered);
     expect(count(sessions)).toBe(2);
-    expect((await request("GET", "/me", { cookie })).status).toBe(200);
+    expect(await me(cookie)).toMatchObject({ username: "paul_42" });
   });
 
   test("gives the same answer for a wrong password and an unknown email", async () => {
@@ -142,12 +148,12 @@ describe("log in", () => {
   });
 
   test("ends the session the browser already had", async () => {
-    const { request, count } = setup();
+    const { request, count, me } = setup();
     const before = cookieOf(await request("POST", "/register", { body: paul }));
     const login = await request("POST", "/login", { body: { email: paul.email, password: paul.password }, cookie: before });
     expect(login.status).toBe(200);
     expect(count(sessions)).toBe(1);
-    expect((await request("GET", "/me", { cookie: before })).status).toBe(401);
+    expect(await me(before)).toBeNull();
   });
 });
 
@@ -162,16 +168,13 @@ describe("sessions", () => {
   });
 
   test("/me needs a known, unexpired session", async () => {
-    const { db, request, count } = setup();
+    const { db, request, count, me } = setup();
     const cookie = cookieOf(await request("POST", "/register", { body: paul }));
     const strangers = [undefined, "session=abc", `session=${"A".repeat(43)}`, `session=${tokenOf(cookie)}x`];
-    for (const other of strangers) {
-      const response = await request("GET", "/me", { cookie: other });
-      expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ error: "NOT_AUTHENTICATED" });
-    }
+    expect(await me(cookie)).toMatchObject({ username: "paul_42" });
+    for (const other of strangers) expect(await me(other)).toBeNull();
     db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) }).run();
-    expect((await request("GET", "/me", { cookie })).status).toBe(401);
+    expect(await me(cookie)).toBeNull();
     expect(count(sessions)).toBe(0);
   });
 });
@@ -249,13 +252,13 @@ describe("expired sessions cleanup", () => {
 
 describe("log out", () => {
   test("deletes the session and expires the cookie", async () => {
-    const { request, count } = setup();
+    const { request, count, me } = setup();
     const cookie = cookieOf(await request("POST", "/register", { body: paul }));
     const response = await request("POST", "/logout", { cookie });
     expect(response.status).toBe(204);
     expect(response.headers.getSetCookie()).toEqual(["session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax"]);
     expect(count(sessions)).toBe(0);
-    expect((await request("GET", "/me", { cookie })).status).toBe(401);
+    expect(await me(cookie)).toBeNull();
     // Without a session there is nothing to end, and the answer is the same.
     expect((await request("POST", "/logout")).status).toBe(204);
   });
@@ -263,10 +266,10 @@ describe("log out", () => {
 
 describe("production", () => {
   test("names the cookie __Host-session and marks it Secure", async () => {
-    const { request } = setup(true);
+    const { request, me } = setup(true);
     const response = await request("POST", "/register", { body: paul });
     expect(response.headers.getSetCookie()).toEqual([expect.stringMatching(new RegExp(`^__Host-session=[A-Za-z0-9_-]{43}; Max-Age=${THIRTY_DAYS}; Path=/; HttpOnly; Secure; SameSite=Lax$`))]);
-    expect((await request("GET", "/me", { cookie: cookieOf(response) })).status).toBe(200);
+    expect(await me(cookieOf(response))).toMatchObject({ username: "paul_42" });
     const logout = await request("POST", "/logout", { cookie: cookieOf(response) });
     expect(logout.headers.getSetCookie()).toEqual(["__Host-session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax"]);
   });
@@ -276,7 +279,7 @@ describe("cross-site requests", () => {
   const evil = "https://evil.example";
 
   test("a POST from another site, or with no Origin, is refused, even with a valid session cookie", async () => {
-    const { request, count } = setup();
+    const { request, count, me } = setup();
     const cookie = cookieOf(await request("POST", "/register", { body: paul }));
     // "null" is what a sandboxed page or a no-referrer form sends; no header at all is not a page of ours either.
     for (const origin of [evil, "null", null]) {
@@ -290,18 +293,18 @@ describe("cross-site requests", () => {
     // Nothing happened: no new account, and the forged logout did not end the session.
     expect(count(users)).toBe(1);
     expect(count(sessions)).toBe(1);
-    expect((await request("GET", "/me", { cookie })).status).toBe(200);
+    expect(await me(cookie)).toMatchObject({ username: "paul_42" });
   });
 
   test("lets in our own pages, and reading is not checked", async () => {
-    const { request } = setup();
+    const { request, me } = setup();
     // The Vite page in development (the default list), and the server's own origin.
     const vite = await request("POST", "/register", { body: paul, origin: "http://localhost:5173" });
     expect(vite.status).toBe(201);
     const self = await request("POST", "/login", { body: { email: paul.email, password: paul.password }, origin: "http://localhost" });
     expect(self.status).toBe(200);
     // A GET changes nothing; another site cannot read the answer anyway (no CORS headers).
-    expect((await request("GET", "/me", { cookie: cookieOf(self), origin: evil })).status).toBe(200);
+    expect(await me(cookieOf(self), evil)).toMatchObject({ username: "paul_42" });
   });
 });
 

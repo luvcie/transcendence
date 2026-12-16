@@ -60,15 +60,14 @@ export class AccountState {
     return () => { this.listeners.delete(listener); };
   }
 
-  // On startup: is the browser's cookie still a session? Only a clear answer changes anything,
-  // so a failed request does not sign anyone out.
+  // On startup: is the browser's cookie still a session? Only an answer changes anything (the user, or
+  // null for a guest), so a failed request does not sign anyone out.
   async refresh(): Promise<void> {
     const seen = this.version;
     const result = await this.api.me.get();
     // Someone logged in or out while we waited: their answer is newer than this one.
     if (seen !== this.version) return;
-    if (result.data) this.set(result.data);
-    else if (result.status === 401) this.set(null);
+    if (result.data) this.set(result.data.user);
   }
 
   async login(body: LoginBody): Promise<AccountProblem | null> {

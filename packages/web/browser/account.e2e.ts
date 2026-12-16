@@ -5,7 +5,7 @@ const paul = { id: 1, email: "paul@42.fr", username: "paul", createdAt: 1_765_80
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; until?: Promise<void> } | "offline";
 
 // Every test fails on a page error or a console error. The browser itself logs one line for each HTTP error
-// answer and each failed request; under /api/auth those are the answers a test chose, like a guest's 401 from /me.
+// answer and each failed request; under /api/auth those are the answers a test chose, like a wrong password's 401.
 const test = base.extend<{ consoleProblems: string[] }>({
   consoleProblems: [async ({ page }, use) => {
     const problems: string[] = [];
@@ -29,7 +29,7 @@ async function serveAuth(page: Page, replies: Partial<Record<"me" | "login" | "r
     const path = new URL(request.url()).pathname.slice("/api/auth/".length);
     requests.push({ method: request.method(), path, body: request.postData() ? request.postDataJSON() : undefined });
     const queue = replies[path as keyof typeof replies];
-    const reply = queue?.length ? queue.shift()! : path === "me" ? { status: 401, body: { error: "NOT_AUTHENTICATED" } } : undefined;
+    const reply = queue?.length ? queue.shift()! : path === "me" ? { status: 200, body: { user: null } } : undefined;
     if (!reply) return route.fulfill({ status: 599, body: `unexpected request to ${path}` });
     if (reply === "offline") return route.abort("internetdisconnected");
     await reply.until;
@@ -184,7 +184,7 @@ test("the form keeps its mode until the server answers", async ({ page }) => {
 });
 
 test("a saved session shows on load, and a log out that cannot reach the server keeps it", async ({ page }) => {
-  await serveAuth(page, { me: [{ status: 200, body: paul }], logout: ["offline"] });
+  await serveAuth(page, { me: [{ status: 200, body: { user: paul } }], logout: ["offline"] });
   await page.goto("/");
   await expect(menuButton(page)).toHaveText("paul");
   await menuButton(page).click();

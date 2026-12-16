@@ -24,22 +24,22 @@ const offline = () => { throw new TypeError("Failed to fetch"); };
 
 describe("refresh", () => {
   test("takes the user the cookie belongs to", async () => {
-    const { account, requests, seen } = setup(() => json(200, paul));
+    const { account, requests, seen } = setup(() => json(200, { user: paul }));
     await account.refresh();
     expect(requests).toEqual([{ method: "GET", path: "/api/auth/me", body: undefined }]);
     expect(account.user).toEqual(paul);
     expect(seen).toEqual([paul]);
   });
 
-  test("stays a guest on 401, without waking the views", async () => {
-    const { account, seen } = setup(() => json(401, { error: "NOT_AUTHENTICATED" }));
+  test("stays a guest when the cookie is no session, without waking the views", async () => {
+    const { account, seen } = setup(() => json(200, { user: null }));
     await account.refresh();
     expect(account.user).toBeNull();
     expect(seen).toEqual([]);
   });
 
   test("does not sign anyone out when the server cannot answer", async () => {
-    const { account } = setup(() => json(200, paul), offline, () => json(500, { error: "INTERNAL_ERROR" }));
+    const { account } = setup(() => json(200, { user: paul }), offline, () => json(500, { error: "INTERNAL_ERROR" }));
     await account.refresh();
     await account.refresh();
     await account.refresh();
@@ -51,8 +51,8 @@ describe("refresh", () => {
     const { account } = setup(() => new Promise<Response>(resolve => { answerMe = resolve; }), () => json(200, paul));
     const refreshing = account.refresh();
     expect(await account.login({ email: paul.email, password: "correct horse" })).toBeNull();
-    // The 401 was the answer before logging in: it must not undo the new session.
-    answerMe(json(401, { error: "NOT_AUTHENTICATED" }));
+    // "A guest" was the answer before logging in: it must not undo the new session.
+    answerMe(json(200, { user: null }));
     await refreshing;
     expect(account.user).toEqual(paul);
   });
@@ -114,7 +114,7 @@ describe("log in and sign up", () => {
 
 describe("log out", () => {
   test("signs out once the server has ended the session", async () => {
-    const { account, requests, seen } = setup(() => json(200, paul), () => new Response(null, { status: 204 }));
+    const { account, requests, seen } = setup(() => json(200, { user: paul }), () => new Response(null, { status: 204 }));
     await account.refresh();
     expect(await account.logout()).toBeNull();
     expect(requests[1]).toEqual({ method: "POST", path: "/api/auth/logout", body: undefined });
@@ -123,7 +123,7 @@ describe("log out", () => {
   });
 
   test("keeps the user signed in when the server could not be reached", async () => {
-    const { account } = setup(() => json(200, paul), offline);
+    const { account } = setup(() => json(200, { user: paul }), offline);
     await account.refresh();
     expect(await account.logout()).toEqual({ code: "OFFLINE" });
     expect(account.user).toEqual(paul);
@@ -131,7 +131,7 @@ describe("log out", () => {
 });
 
 test("a view that unsubscribes hears nothing more", async () => {
-  const { account } = setup(() => json(200, paul));
+  const { account } = setup(() => json(200, { user: paul }));
   const heard: unknown[] = [];
   const unsubscribe = account.subscribe(user => heard.push(user));
   unsubscribe();

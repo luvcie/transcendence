@@ -12,6 +12,9 @@ const HASHING = { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 } as con
 
 // Error bodies: { error: "CODE" }. Declared per route so Eden tells the front which codes each one can return.
 const failure = <T extends string>(code: T) => t.Object({ error: t.Literal(code) }, { additionalProperties: false });
+// The browser logs every 4xx answer as an error in the console, which the subject requires to stay clean.
+// So an outcome our pages expect is answered with 2xx and said in the body; see /me.
+const SessionUserSchema = t.Object({ user: t.Union([PublicUserSchema, t.Null()]) }, { additionalProperties: false });
 
 const toPublic = (user: User): PublicUser => ({ id: user.id, email: user.email, username: user.username, createdAt: user.createdAt.getTime() });
 
@@ -104,9 +107,12 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
       cookie[name].set({ ...attributes, value: "", maxAge: 0 });
       return status(204);
     })
-    .get("/me", ({ cookie, status }) => {
+    // Every page asks this on startup, so a guest is an answer (user: null), not an error.
+    // A wrapper and not a bare null: Elysia sends null as an empty body, which Eden reads as "".
+    .get("/me", ({ cookie, set }) => {
+      // It depends on who asks and changes with every log in or out: no cache may keep it.
+      set.headers["cache-control"] = "no-store";
       const user = findSessionUser(db, cookie[name].value);
-      if (!user) return status(401, { error: "NOT_AUTHENTICATED" });
-      return toPublic(user);
-    }, { response: { 200: PublicUserSchema, 401: failure("NOT_AUTHENTICATED") } });
+      return { user: user ? toPublic(user) : null };
+    }, { response: { 200: SessionUserSchema } });
 }
