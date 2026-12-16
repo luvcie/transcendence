@@ -6,17 +6,24 @@ type Reply = { status: number; body?: unknown; headers?: Record<string, string>;
 
 // Every test fails on a page error or a console error, as the subject requires of the real site. The browser
 // itself logs one line for each HTTP error answer and each failed request, so a 4xx from /api/auth fails too:
-// what the pages expect comes back as 2xx. The only lines let through are the real failures some tests choose:
-// a busy server (503) and no network.
-const CHOSEN_FAILURES = [/^Failed to load resource: the server responded with a status of 503\b/, /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/];
+// what the pages expect comes back as 2xx. The only lines let through are the real failures a test writes in
+// its replies, a busy server (503) or no network: serveAuth notes each one as it serves it, and each note
+// lets one matching line through, for that request's URL.
+type ChosenFailure = { url: string; line: RegExp };
+const chosenFailures = new WeakMap<Page, ChosenFailure[]>();
+const BUSY_LINE = /^Failed to load resource: the server responded with a status of 503\b/;
+const OFFLINE_LINE = /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/;
 const test = base.extend<{ consoleProblems: string[] }>({
   consoleProblems: [async ({ page }, use) => {
     const problems: string[] = [];
+    const chosen: ChosenFailure[] = [];
+    chosenFailures.set(page, chosen);
     page.on("pageerror", error => problems.push(error.message));
     page.on("console", message => {
       if (message.type() !== "error" && message.type() !== "warning") return;
-      if (message.location().url.includes("/api/auth/") && CHOSEN_FAILURES.some(failure => failure.test(message.text()))) return;
-      problems.push(message.text());
+      const failure = chosen.findIndex(({ url, line }) => url === message.location().url && line.test(message.text()));
+      if (failure >= 0) chosen.splice(failure, 1);
+      else problems.push(message.text());
     });
     await use(problems);
     expect(problems).toEqual([]);
@@ -32,8 +39,12 @@ async function serveAuth(page: Page, replies: Partial<Record<"me" | "login" | "r
     const path = new URL(request.url()).pathname.slice("/api/auth/".length);
     requests.push({ method: request.method(), path, body: request.postData() ? request.postDataJSON() : undefined });
     const queue = replies[path as keyof typeof replies];
-    const reply = queue?.length ? queue.shift()! : path === "me" ? { status: 200, body: { user: null } } : undefined;
+    const fromTest = queue?.length ? queue.shift() : undefined;
+    const reply = fromTest ?? (path === "me" ? { status: 200, body: { user: null } } : undefined);
     if (!reply) return route.fulfill({ status: 599, body: `unexpected request to ${path}` });
+    // Only a failure the test wrote is noted: a default reply that breaks must still fail the test.
+    const line = fromTest === "offline" ? OFFLINE_LINE : fromTest?.status === 503 ? BUSY_LINE : undefined;
+    if (line) chosenFailures.get(page)?.push({ url: request.url(), line });
     if (reply === "offline") return route.abort("internetdisconnected");
     await reply.until;
     return route.fulfill({ status: reply.status, json: reply.body, headers: reply.headers });
