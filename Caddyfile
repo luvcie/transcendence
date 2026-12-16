@@ -1,0 +1,16 @@
+{
+	# The container's own trust store is useless: browsers outside it show the warning anyway.
+	skip_install_trust
+	# Only 8443 is published, so the HTTP to HTTPS redirect on port 80 would be unreachable.
+	auto_https disable_redirects
+	# Browsers send no server name (SNI) when the address is an IP, and inside the container the
+	# connection's own address is Docker's, not PUBLIC_HOST: without this, Caddy finds no certificate.
+	default_sni {$PUBLIC_HOST:localhost}
+}
+
+# HTTPS for the browser, plain HTTP to Bun inside the compose network (allowed by the subject).
+# For localhost or an IP address, Caddy signs the certificate with its own local authority.
+{$PUBLIC_HOST:localhost}:8443 {
+	# Also forwards WebSocket upgrades (wss:// outside, ws:// inside).
+	reverse_proxy app:3000
+}

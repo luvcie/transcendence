@@ -1,0 +1,31 @@
+# One command from a fresh clone: docker compose up --build  ->  https://localhost:8443
+# Every value has a default, so .env is optional (see .env.example).
+services:
+  app:
+    build: .
+    # No ports: the server is only reachable through Caddy, so every connection from outside uses HTTPS.
+    environment:
+      # Behind Caddy, Bun sees http:// while the browser sends Origin: https://, so the public origin is listed.
+      ALLOWED_ORIGINS: https://${PUBLIC_HOST:-localhost}:8443
+    volumes:
+      # The folder, not the .db file: SQLite keeps its -wal and -shm files next to it.
+      - db:/app/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "8443:8443"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Caddy's local certificate authority: kept, so the certificate survives a recreated container.
+      - caddy-data:/data
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  db:
+  caddy-data:
