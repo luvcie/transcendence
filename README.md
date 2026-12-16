@@ -84,9 +84,18 @@ match releases local controls without pausing the room.
 ## Tetraim
 
 Tetraim is a separate 1v1 arena FPS reached from the Arena card on the home
-screen (`/tetraim`). Players are blue I tetrominoes; the three hitscan weapons
-are T, S and L tetrominoes. First to 10 frags wins. Invite links look like
-`/tetraim?room=ABC234`.
+screen (`/tetraim`). Players are blue I tetrominoes with 10 HP. First to 10
+frags wins. Invite links look like `/tetraim?room=ABC234`.
+
+Each player also has a tetris board in the bottom-left corner that never
+pauses. The arrow keys and Ctrl play it at any time (←/→ move, ↓ rotates,
+↑ flips, either Ctrl hard-drops);
+holding right click turns WASD into the same keys, plus Space to hard-drop.
+A board that tops out loses the match at once. Every 4 cleared lines, the
+piece that cleared the 4th line picks a new gun: I → I-Gun (one-shot sniper),
+T → T-Gun (3-bullet fan), J/L → JJ-Gun (automatic), S/Z → S-Gun, O →
+Square-Gun. Everyone starts and respawns with the J-Gun. Stats are in
+`packages/tetraim/src/weapons.ts`; the models are `packages/tetraim/guns/*.glb`.
 
 - **Rendering:** Babylon.js, loaded only on the Tetraim page. The arena is one
   mesh and one draw call with a custom outlined-cube shader. Resolution scales
@@ -94,12 +103,15 @@ are T, S and L tetrominoes. First to 10 frags wins. Invite links look like
 - **Server:** a Colyseus room (`packages/tetraim/src/server`) mounted under
   `/colyseus` on the same Elysia server and port. It runs a fixed 60 Hz
   simulation and sends 30 Hz snapshots. Every message is MessagePack bytes of
-  quantised integers, about 25 bytes per player per snapshot.
+  quantised integers, about 30 bytes per player per snapshot. The tetris
+  board runs on the server too, on the player's input clock, and is resent to
+  its owner when a piece locks.
 - **Physics:** a Rapier world holds the arena and hitboxes and does the
   hitscan raycasts. Movement is a deterministic box sweep shared by the
   server and the client.
 - **Netcode:** client-side prediction with reconciliation and smoothed
-  corrections, entity interpolation with a jitter-adaptive delay, and lag
+  corrections (movement and the tetris board), entity interpolation with a
+  jitter-adaptive delay, and lag
   compensation that rewinds the target up to 250 ms to the tick the shooter
   saw.
 

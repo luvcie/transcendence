@@ -123,6 +123,8 @@ export class Predictor {
   }
 
   get pendingCount(): number { return this.pending.length; }
+  /** Inputs sent but not yet acknowledged, oldest first. */
+  get pendingInputs(): readonly InputCmd[] { return this.pending.map(p => p.cmd); }
 
   /**
    * Predicts one tick and remembers the input until the server acknowledges

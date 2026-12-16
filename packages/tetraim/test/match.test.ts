@@ -2,9 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Client } from "@colyseus/sdk";
 import {
   ArenaPhysics, Button, COUNTDOWN_TICKS, decodeHit, decodePhase, decodeRoster, decodeSnapshot, decodeWelcome, encodeInput,
-  EYE_OFFSET, loadRapier, makeInput, MAX_INPUT_TOKENS, MAX_REWIND_TICKS, Msg, VIEW_TICK_SCALE, type Rapier,
+  decodeTetris, decodeUpgrade, EndReason, equip, EYE_OFFSET, Gun, loadRapier, makeInput, MAX_HP, MAX_INPUT_TOKENS,
+  MAX_REWIND_TICKS, Msg, TetrisKey, TetrisRunner, VIEW_TICK_SCALE, WEAPONS, type Rapier,
 } from "../src";
-import { Match, startTetraimServer } from "../src/server";
+import { Match, startTetraimServer, type MatchPlayer } from "../src/server";
+import { Piece } from "@42tris/core";
+import { brimmingBoard, riggedBoard } from "./boards";
 
 let rapier: Rapier;
 beforeAll(async () => { rapier = await loadRapier(); });
@@ -24,11 +27,13 @@ function playingMatch() {
   return { match, a, b, alice: match.players.get("a")!, bob: match.players.get("b")! };
 }
 
-/** Sends idle inputs holding a weapon until it is ready to fire. */
-function equip(match: Match, key: string, weapon: number, fromSeq = 1): number {
-  let seq = fromSeq;
-  for (let i = 0; i < 24; i++) { match.queueInput(key, makeInput(seq++, 0, 0, 0, weapon)); match.step(); }
-  return seq;
+/** The next input sequence the match accepts from a player (idle inputs advance it). */
+const next = (p: MatchPlayer) => p.lastQueued + 1;
+
+/** Hands a player a gun, ready to fire. */
+function arm(p: MatchPlayer, gun: number) {
+  equip(p.state, gun);
+  p.state.cooldown = 0;
 }
 
 function aim(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }) {
@@ -48,9 +53,19 @@ describe("match", () => {
     expect(decodePhase(b.of(Msg.Phase).at(-1)!.bytes).phase).toBe("countdown");
   });
 
+  test("everyone starts with a loaded J-Gun and a board when the match starts", () => {
+    const { a, alice } = playingMatch();
+    expect(alice.state.weapon).toBe(Gun.J);
+    expect(alice.state.ammo).toBe(WEAPONS[Gun.J]!.magazine);
+    expect(alice.hp).toBe(MAX_HP);
+    const sync = decodeTetris(a.of(Msg.Tetris).at(-1)!.bytes);
+    expect(sync.seq).toBe(alice.tetris!.seq);
+    expect(TetrisRunner.fromSync(sync).game.saveState()).toEqual(alice.tetris!.game.saveState());
+  });
+
   test("lag compensation hits where the shooter saw the target", () => {
     const { match, a, alice, bob } = playingMatch();
-    const seq = equip(match, "a", 2);
+    arm(alice, Gun.Square);
     Object.assign(alice.state, { x: -20, y: 1, z: -20 });
     // Bob runs sideways 7.5 m/s; record where he was each tick.
     const seen = new Map<number, number>();
@@ -64,11 +79,11 @@ describe("match", () => {
     const viewTick = match.tick - 8;
     const target = { x: seen.get(viewTick)!, y: 1, z: -10 };
     const { yaw, pitch } = aim(alice.state, target);
-    match.queueInput("a", makeInput(seq, Button.Fire, yaw, pitch, 2, viewTick * VIEW_TICK_SCALE));
+    match.queueInput("a", makeInput(next(alice), Button.Fire, yaw, pitch, 0, viewTick * VIEW_TICK_SCALE));
     match.step();
     const hit = a.of(Msg.Hit).map(m => decodeHit(m.bytes));
-    expect(hit).toEqual([{ target: 1, damage: 70, head: false, killed: false }]);
-    expect(bob.hp).toBe(30);
+    expect(hit).toEqual([{ target: 1, damage: 5, head: false, killed: false }]);
+    expect(bob.hp).toBe(5);
   });
 
   test("the same shot without lag compensation misses, and rewind is capped", () => {
@@ -84,38 +99,100 @@ describe("match", () => {
     const old = match.tick - 8;
     const { yaw, pitch } = aim(alice.state, { x: seen.get(old)!, y: 1, z: -10 });
     // Claims to be seeing the present: Bob is 1 m away from the aim point.
-    match.queueInput("a", makeInput(1, Button.Fire, yaw, pitch, 0, match.tick * VIEW_TICK_SCALE));
+    match.queueInput("a", makeInput(next(alice), Button.Fire, yaw, pitch, 0, match.tick * VIEW_TICK_SCALE));
     match.step();
     expect(a.of(Msg.Hit)).toHaveLength(0);
     // Claims a view far older than allowed: clamped to MAX_REWIND_TICKS.
     const ancient = match.tick - MAX_REWIND_TICKS - 10;
     const far = aim(alice.state, { x: seen.get(ancient)!, y: 1, z: -10 });
-    match.queueInput("a", makeInput(2, Button.Fire, far.yaw, far.pitch, 0, ancient * VIEW_TICK_SCALE));
+    alice.state.cooldown = 0;
+    match.queueInput("a", makeInput(next(alice), Button.Fire, far.yaw, far.pitch, 0, ancient * VIEW_TICK_SCALE));
     for (let i = 0; i < 10; i++) match.step();
     expect(a.of(Msg.Hit)).toHaveLength(0);
   });
 
-  test("headshots, kills, scores and respawn", () => {
+  test("head and body damage per gun", () => {
+    const expected: [number, number, number][] = [
+      [Gun.J, 1, 3], [Gun.T, 3, 9], [Gun.JJ, 1, 2], [Gun.S, 3, 5], [Gun.Square, 5, 10], [Gun.I, MAX_HP, MAX_HP],
+    ];
+    for (const [gun, body, head] of expected) {
+      for (const [y, damage] of [[1, body], [1 + EYE_OFFSET, head]] as const) {
+        const { match, a, alice, bob } = playingMatch();
+        arm(alice, gun);
+        Object.assign(alice.state, { x: -20, y: 1, z: -20 });
+        Object.assign(bob.state, { x: -20, y: 1, z: -14 });
+        match.step();
+        const view = aim(alice.state, { x: -20, y, z: -14 });
+        match.queueInput("a", makeInput(next(alice), Button.Fire, view.yaw, view.pitch, 0, match.tick * VIEW_TICK_SCALE));
+        match.step();
+        const hit = decodeHit(a.of(Msg.Hit)[0]!.bytes);
+        expect([WEAPONS[gun]!.name, hit.damage]).toEqual([WEAPONS[gun]!.name, Math.min(damage, MAX_HP)]);
+        expect(hit.head).toBe(y > 1);
+      }
+    }
+  });
+
+  test("kills score, and the dead respawn with a J-Gun", () => {
     const { match, a, alice, bob } = playingMatch();
-    const seq = equip(match, "a", 2);
+    arm(alice, Gun.Square);
+    arm(bob, Gun.I);
     Object.assign(alice.state, { x: -20, y: 1, z: -20 });
     Object.assign(bob.state, { x: -20, y: 1, z: -10 });
     match.step();
     const { yaw, pitch } = aim(alice.state, { x: -20, y: 1 + EYE_OFFSET, z: -10 });
-    match.queueInput("a", makeInput(seq, Button.Fire, yaw, pitch, 2, match.tick * VIEW_TICK_SCALE));
+    match.queueInput("a", makeInput(next(alice), Button.Fire, yaw, pitch, 0, match.tick * VIEW_TICK_SCALE));
     match.step();
-    expect(decodeHit(a.of(Msg.Hit)[0]!.bytes)).toEqual({ target: 1, damage: 140, head: true, killed: true });
+    expect(decodeHit(a.of(Msg.Hit)[0]!.bytes)).toEqual({ target: 1, damage: 10, head: true, killed: true });
     expect(bob.alive).toBe(false);
     expect(alice.score).toBe(1);
     for (let i = 0; i < 125; i++) match.step();
     expect(bob.alive).toBe(true);
-    expect(bob.hp).toBe(100);
+    expect(bob.hp).toBe(MAX_HP);
+    expect(bob.state.weapon).toBe(Gun.J);
+    expect(bob.state.ammo).toBe(WEAPONS[Gun.J]!.magazine);
+    expect(alice.state.weapon).toBe(Gun.Square);
+  });
+
+  test("clearing a fourth line hands over that piece's gun", () => {
+    const { match, a, b, alice } = playingMatch();
+    alice.tetris = riggedBoard(Piece.I, 3, alice.lastQueued);
+    match.queueInput("a", makeInput(next(alice), 0, 0, 0, TetrisKey.Drop));
+    match.step();
+    expect(alice.tetris.lines).toBe(4);
+    expect(alice.state.weapon).toBe(Gun.I);
+    expect(alice.state.ammo).toBe(1);
+    expect(decodeUpgrade(b.of(Msg.Upgrade)[0]!.bytes)).toEqual({ player: 0, weapon: Gun.I, piece: Piece.I });
+    // The lock resyncs Alice's prediction.
+    expect(decodeTetris(a.of(Msg.Tetris).at(-1)!.bytes).lines).toBe(4);
+  });
+
+  test("topping out loses the match at once", () => {
+    const { match, a, alice } = playingMatch();
+    alice.tetris = brimmingBoard(alice.lastQueued);
+    for (let i = 0; i < 10 && match.phase === "playing"; i++) {
+      match.queueInput("a", makeInput(next(alice), 0, 0, 0, TetrisKey.Drop));
+      match.step();
+    }
+    expect(match.phase).toBe("ended");
+    expect(decodePhase(a.of(Msg.Phase).at(-1)!.bytes)).toEqual({ phase: "ended", endTick: 0, winner: 1, reason: EndReason.TopOut });
+  });
+
+  test("a silent player's board keeps falling", () => {
+    const { match, alice } = playingMatch();
+    const y = alice.tetris!.game.y, seq = alice.tetris!.seq;
+    for (let i = 0; i < 4 * 60; i++) match.step();
+    expect(alice.tetris!.seq - seq).toBeGreaterThan(3 * 60);
+    expect(alice.tetris!.game.y).toBeGreaterThan(y + 2);
+    // Inputs for ticks the server already filled in are stale.
+    match.queueInput("a", makeInput(seq + 1, Button.Right, 0, 0));
+    expect(alice.queue).toHaveLength(0);
   });
 
   test("a client can't move faster by flooding inputs", () => {
     const { match, alice } = playingMatch();
     const x0 = alice.state.x;
-    for (let seq = 1; seq <= 100; seq++) match.queueInput("a", makeInput(seq, Button.Right, 0, 0, 0));
+    const first = next(alice);
+    for (let seq = first; seq < first + 100; seq++) match.queueInput("a", makeInput(seq, Button.Right, 0, 0));
     for (let i = 0; i < 10; i++) match.step();
     // At most MAX_INPUT_TOKENS banked + 1 per tick are simulated; the rest wait or drop.
     const simulated = MAX_INPUT_TOKENS + 10;

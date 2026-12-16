@@ -1,7 +1,8 @@
 import { Client, type Room } from "@colyseus/sdk";
 import {
-  decodeHit, decodeKill, decodePhase, decodeRoster, decodeShot, decodeSnapshot, decodeWelcome, encodeInput, Msg,
-  type HitMsg, type InputCmd, type KillMsg, type PhaseMsg, type RosterEntry, type ShotMsg, type Snapshot, type WelcomeMsg,
+  decodeHit, decodeKill, decodePhase, decodeRoster, decodeShot, decodeSnapshot, decodeTetris, decodeUpgrade, decodeWelcome,
+  encodeInput, Msg, type HitMsg, type InputCmd, type KillMsg, type PhaseMsg, type RosterEntry, type ShotMsg, type Snapshot,
+  type TetrisSync, type UpgradeMsg, type WelcomeMsg,
 } from "@42tris/tetraim";
 
 /**
@@ -22,6 +23,8 @@ export interface ArenaEvents {
   kill(m: KillMsg): void;
   roster(r: RosterEntry[]): void;
   phase(m: PhaseMsg): void;
+  tetris(m: TetrisSync): void;
+  upgrade(m: UpgradeMsg): void;
   left(code: number): void;
 }
 
@@ -48,6 +51,8 @@ export class ArenaConnection {
     room.onMessage(Msg.Kill, (b: Uint8Array) => events.kill(decodeKill(b)));
     room.onMessage(Msg.Roster, (b: Uint8Array) => events.roster(decodeRoster(b)));
     room.onMessage(Msg.Phase, (b: Uint8Array) => events.phase(decodePhase(b)));
+    room.onMessage(Msg.Tetris, (b: Uint8Array) => events.tetris(decodeTetris(b)));
+    room.onMessage(Msg.Upgrade, (b: Uint8Array) => events.upgrade(decodeUpgrade(b)));
     room.onLeave(code => {
       clearInterval(connection.pingTimer);
       events.left(code);

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import {
   ArenaPhysics, Button, decodeInput, decodeShot, decodeSnapshot, encodeInput, encodeShot, encodeSnapshot,
   eyeOf, loadRapier, makeInput, MOVE_SPEED, quantYaw, shotDirections, SPAWNS, spawnState, stepPlayer, tracePellet,
-  WEAPONS, type InputCmd, type PlayerState, type Rapier,
+  WEAPONS, Gun, TetrisKey, type InputCmd, type PlayerState, type Rapier,
 } from "../src";
 import { Interpolator, Predictor, ServerClock } from "../src/client";
 
@@ -60,7 +60,7 @@ describe("movement", () => {
     // the top step's side used to leave the player inside it, then let them
     // walk straight through.
     const physics = new ArenaPhysics(rapier);
-    const s: PlayerState = { x: 4.25, y: 2.037109375, z: 0.2265625, vx: 0, vy: -3.25, vz: -5.22265625, grounded: false, weapon: 0, cooldown: 0 };
+    const s: PlayerState = { x: 4.25, y: 2.037109375, z: 0.2265625, vx: 0, vy: -3.25, vz: -5.22265625, grounded: false, weapon: 0, cooldown: 0, ammo: 10, reload: 0, trigger: 0 };
     for (let i = 1; i <= 40; i++) {
       stepPlayer(physics, s, makeInput(i, Button.Forward, -2.412, 0, 0), true);
       // The top step spans x 3..4 up to 1.5 m; the player's feet are 1 m below its centre.
@@ -78,17 +78,18 @@ describe("movement", () => {
 
 describe("protocol", () => {
   test("input round trip and validation", () => {
-    const cmd = makeInput(42, Button.Fire | Button.Left, 1.234, -0.5, 2, 123456);
+    const cmd = makeInput(42, Button.Fire | Button.Left | Button.Reload, 1.234, -0.5, TetrisKey.Left | TetrisKey.Drop, 123456);
     expect(decodeInput(encodeInput(cmd))).toEqual(cmd);
     expect(decodeInput(new Uint8Array([1, 2, 3]))).toBeNull();
     expect(decodeInput(encodeInput({ ...cmd, buttons: 999 }))).toBeNull();
+    expect(decodeInput(encodeInput({ ...cmd, tetris: 32 }))).toBeNull();
   });
 
   test("snapshot round trip is exact for simulated values", () => {
     const physics = new ArenaPhysics(rapier);
     const state = run(physics, script(200));
     const snap = { tick: 9001, ack: 200, phase: "playing" as const, phaseEnd: 0, players: [{
-      ...state, id: 1, yaw: quantYaw(2), pitch: -300, alive: true, hp: 73, score: 4, protectedTicks: 0,
+      ...state, id: 1, yaw: quantYaw(2), pitch: -300, alive: true, hp: 7, score: 4, protectedTicks: 0,
     }] };
     const bytes = encodeSnapshot(snap);
     expect(bytes.length).toBeLessThan(60);
@@ -102,16 +103,31 @@ describe("protocol", () => {
 });
 
 describe("shooting", () => {
-  test("pellets are deterministic and within the spread cone", () => {
-    const cmd = makeInput(77, Button.Fire, 0.3, 0.1, 1);
-    const a = shotDirections(cmd, 1, 0), b = shotDirections(cmd, 1, 0);
-    expect(a).toEqual(b);
-    expect(a.length).toBe(WEAPONS[1]!.pellets);
-    const [centre] = shotDirections({ ...cmd }, 2, 0);
-    for (const d of a) {
-      const cos = d[0] * centre![0] + d[1] * centre![1] + d[2] * centre![2];
-      expect(Math.acos(Math.min(1, cos))).toBeLessThanOrEqual(WEAPONS[1]!.spread + 1e-6);
+  const angle = (a: readonly number[], b: readonly number[]) => Math.acos(Math.min(1, a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!));
+
+  test("the T-Gun fires three bullets in a flat, tight fan", () => {
+    const cmd = makeInput(77, Button.Fire, 0.3, 0.1);
+    const fan = shotDirections(cmd, Gun.T, 0, 1);
+    expect(fan).toEqual(shotDirections(cmd, Gun.T, 0, 1));
+    expect(fan).toHaveLength(3);
+    const [centre] = shotDirections(cmd, Gun.J, 0, 1);
+    expect(fan[1]![0]).toBeCloseTo(centre![0], 12);
+    expect(angle(fan[0]!, centre!)).toBeCloseTo(WEAPONS[Gun.T]!.fan, 4);
+    expect(angle(fan[2]!, centre!)).toBeCloseTo(WEAPONS[Gun.T]!.fan, 4);
+    // Horizontal: the outer bullets keep the centre's height.
+    expect(fan[0]![1]).toBeCloseTo(centre![1], 3);
+  });
+
+  test("the JJ-Gun is accurate for a second, then spreads", () => {
+    const [centre] = shotDirections(makeInput(5, Button.Fire, 0, 0), Gun.J, 0, 1);
+    for (let seq = 1; seq < 50; seq++) {
+      const cmd = makeInput(seq, Button.Fire, 0, 0);
+      expect(shotDirections(cmd, Gun.JJ, 0, 60)[0]).toEqual(centre!);
+      const late = shotDirections(cmd, Gun.JJ, 0, 200)[0]!;
+      expect(angle(late, centre!)).toBeLessThanOrEqual(WEAPONS[Gun.JJ]!.spread + 1e-9);
     }
+    const spread = Array.from({ length: 50 }, (_, seq) => angle(shotDirections(makeInput(seq, Button.Fire, 0, 0), Gun.JJ, 0, 200)[0]!, centre!));
+    expect(Math.max(...spread)).toBeGreaterThan(WEAPONS[Gun.JJ]!.spread / 2);
   });
 
   test("hits the head cube, the body, or the wall in front", () => {
@@ -171,7 +187,7 @@ describe("client netcode", () => {
 
   test("interpolates between snapshots and doesn't slide across a respawn", () => {
     const interp = new Interpolator();
-    const p = (x: number, alive = true) => ({ id: 1, x, y: 1, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, weapon: 0, cooldown: 0, yaw: 0, pitch: 0, alive, hp: 100, score: 0, protectedTicks: 0 });
+    const p = (x: number, alive = true) => ({ id: 1, x, y: 1, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, weapon: 0, cooldown: 0, ammo: 10, reload: 0, trigger: 0, yaw: 0, pitch: 0, alive, hp: 10, score: 0, protectedTicks: 0 });
     interp.push({ tick: 10, ack: 0, phase: "playing", phaseEnd: 0, players: [p(0)] });
     interp.push({ tick: 12, ack: 0, phase: "playing", phaseEnd: 0, players: [p(1)] });
     interp.push({ tick: 14, ack: 0, phase: "playing", phaseEnd: 0, players: [p(20)] });

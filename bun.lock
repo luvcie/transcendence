@@ -76,6 +76,7 @@
     "packages/tetraim": {
       "name": "@42tris/tetraim",
       "dependencies": {
+        "@42tris/core": "workspace:*",
         "@colyseus/bun-websockets": "0.18.5",
         "@colyseus/core": "0.18.30",
         "@dimforge/rapier3d-compat": "0.21.0",

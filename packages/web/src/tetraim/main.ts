@@ -1,6 +1,6 @@
 import "../ui/theme.css";
 import "./tetraim.css";
-import { ArenaPhysics, cleanName, loadRapier, type Phase } from "@42tris/tetraim";
+import { ArenaPhysics, cleanName, EndReason, FRAG_LIMIT, loadRapier, type Phase } from "@42tris/tetraim";
 import type { JoinMode } from "./net";
 
 /**
@@ -96,8 +96,9 @@ async function startSession(mode: JoinMode) {
     busy = false;
   };
   try {
-    const [{ TetraimRenderer }, { ArenaInput }, { ArenaHud }, { ArenaAudio }, { ArenaGame }, net, rapier] = await Promise.all([
-      import("./render"), import("./input"), import("./hud"), import("./audio"), import("./game"), import("./net"), loadRapier(),
+    const [{ TetraimRenderer }, { ArenaInput }, { ArenaHud }, { ArenaAudio }, { ArenaGame }, { TetrisPanel }, net, rapier, guns] = await Promise.all([
+      import("./render"), import("./input"), import("./hud"), import("./audio"), import("./game"), import("./tetris-panel"),
+      import("./net"), loadRapier(), import("./gun-models").then(m => m.loadGuns()),
     ]);
     const physics = new ArenaPhysics(rapier);
     cleanup.push(() => physics.free());
@@ -105,32 +106,36 @@ async function startSession(mode: JoinMode) {
 
     lobby.hidden = true;
     arena.hidden = false;
-    const renderer = new TetraimRenderer(canvas, { antialias: settings.antialias });
+    const renderer = new TetraimRenderer(canvas, guns, { antialias: settings.antialias });
     cleanup.push(() => renderer.dispose());
     const input = new ArenaInput(canvas);
     cleanup.push(() => input.dispose());
     const hud = new ArenaHud(arena);
-    cleanup.push(() => { arena.querySelector("[data-weapons]")!.replaceChildren(); arena.querySelector("[data-feed]")!.replaceChildren(); });
+    cleanup.push(() => { arena.querySelector("[data-feed]")!.replaceChildren(); });
+    const tetrisPanel = new TetrisPanel(arena.querySelector<HTMLElement>("[data-tetris]")!);
     const audio = new ArenaAudio();
     cleanup.push(() => audio.dispose());
     let phase: Phase = "waiting";
     let winner = -1;
     let myId = -1;
+    let reason: EndReason = EndReason.None;
 
     const showOverlay = () => {
       if (input.locked) { overlay.hidden = true; return; }
       overlay.hidden = false;
       const over = phase === "ended";
       overlayTitle.textContent = over ? (winner === myId ? "Victory!" : "Defeat") : "Paused";
-      overlayText.textContent = over ? "First to 10 frags. Run it back?" : "Click Play to capture the mouse. Esc releases it.";
+      const why = reason === EndReason.TopOut ? (winner === myId ? "Your opponent's board topped out." : "Your board topped out.")
+        : reason === EndReason.Frags ? `First to ${FRAG_LIMIT} frags.` : "";
+      overlayText.textContent = over ? `${why} Run it back?` : "Click Play to capture the mouse. Esc releases it.";
       playButton.textContent = over ? "Look around" : "Play";
       rematchButton.hidden = !over;
       copyButton.hidden = phase !== "waiting";
     };
 
-    const game = new ArenaGame(renderer, physics, input, hud, audio, {
-      onPhase(p, w, id) {
-        phase = p; winner = w; myId = id;
+    const game = new ArenaGame(renderer, physics, input, hud, tetrisPanel, audio, {
+      onPhase(p, w, id, r) {
+        phase = p; winner = w; myId = id; reason = r;
         if (p === "ended" && input.locked) document.exitPointerLock();
         rematchButton.disabled = false;
         showOverlay();

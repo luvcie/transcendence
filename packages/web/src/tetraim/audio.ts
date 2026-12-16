@@ -57,9 +57,31 @@ export class ArenaAudio {
   /** A shot; `distance` attenuates other players' shots. */
   shot(weapon: number, distance = 0) {
     const g = 1 / (1 + distance / 12);
-    if (weapon === 0) { this.tone("square", 520, 140, 0.07, 0.12 * g); this.noise(0.06, 0.18 * g, 3200); }
-    else if (weapon === 1) { this.tone("sawtooth", 220, 60, 0.18, 0.15 * g); this.noise(0.22, 0.35 * g, 1800); }
-    else { this.tone("sine", 1600, 90, 0.35, 0.2 * g); this.tone("square", 80, 40, 0.3, 0.1 * g); this.noise(0.12, 0.15 * g, 6000); }
+    switch (weapon) {
+      case 1: // T-Gun: three bullets at once
+        this.tone("square", 600, 160, 0.08, 0.1 * g); this.noise(0.1, 0.28 * g, 2600); break;
+      case 2: // JJ-Gun: light and quick
+        this.tone("square", 700, 260, 0.045, 0.08 * g); this.noise(0.04, 0.14 * g, 4200); break;
+      case 3: // S-Gun
+        this.tone("sawtooth", 420, 110, 0.09, 0.13 * g); this.noise(0.08, 0.22 * g, 2800); break;
+      case 4: // Square-Gun: heavy thump
+        this.tone("sawtooth", 180, 45, 0.25, 0.18 * g); this.noise(0.25, 0.38 * g, 1400); break;
+      case 5: // I-Gun: rail crack
+        this.tone("sine", 1600, 90, 0.4, 0.2 * g); this.tone("square", 80, 40, 0.3, 0.1 * g); this.noise(0.14, 0.18 * g, 6000); break;
+      default: // J-Gun
+        this.tone("square", 520, 140, 0.07, 0.12 * g); this.noise(0.06, 0.18 * g, 3200);
+    }
+  }
+
+  reload() {
+    this.tone("square", 300, 260, 0.04, 0.06);
+    this.tone("square", 420, 380, 0.04, 0.06, 0.12);
+  }
+
+  upgrade() {
+    this.tone("triangle", 523, 523, 0.1, 0.12);
+    this.tone("triangle", 659, 659, 0.1, 0.12, 0.09);
+    this.tone("triangle", 1046, 1046, 0.22, 0.12, 0.18);
   }
 
   hit(head: boolean) {

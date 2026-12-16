@@ -78,18 +78,29 @@ body { background: #0c0f1c; color: var(--ui-text); font-family: monospace; }
 .feed li[data-mine] { border-left: 3px solid var(--ui-accent); }
 .center-message { position: absolute; left: 50%; top: 32%; translate: -50% -50%; margin: 0; font-size: clamp(22px, 5vw, 44px);
   font-weight: bold; letter-spacing: 0.08em; text-align: center; }
-.health { position: absolute; left: 20px; bottom: 20px; display: flex; align-items: center; gap: 10px; }
-.health-value { font-size: 34px; font-weight: bold; min-width: 2.2em; }
+.loadout { position: absolute; right: 20px; bottom: 20px; display: grid; gap: 8px; justify-items: end; }
+.health { display: flex; align-items: center; gap: 10px; }
+.health-value { font-size: 34px; font-weight: bold; min-width: 1.4em; text-align: right; }
 .health-bar { width: 180px; height: 10px; background: rgb(255 255 255 / 0.15); }
 .health-bar span { display: block; height: 100%; background: #2f6bff; transition: width 120ms; }
 .health-bar span[data-low=true] { background: #ff4d5e; }
-.weapons { position: absolute; right: 20px; bottom: 20px; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.weapon-slot { position: relative; display: flex; align-items: center; gap: 10px; padding: 5px 10px; font-size: 13px;
-  background: rgb(0 0 0 / 0.4); color: var(--ui-muted); border-left: 3px solid transparent; overflow: hidden; }
-.weapon-slot[data-selected] { color: var(--ui-text); border-left-color: var(--ui-accent); background: rgb(0 0 0 / 0.6); }
-.weapon-icon { display: grid; grid-template-columns: repeat(3, 7px); grid-template-rows: repeat(2, 7px); gap: 1px; }
-.weapon-cooldown { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--ui-accent);
+.gun { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 12px; min-width: 220px;
+  background: rgb(0 0 0 / 0.5); border-left: 3px solid var(--ui-accent); overflow: hidden; }
+.gun-icon { display: grid; grid-template-columns: repeat(4, 8px); grid-template-rows: repeat(2, 8px); gap: 1px; }
+.gun-name { font-size: 14px; font-weight: bold; }
+.ammo { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
+.ammo[data-empty=true] { color: #ff4d5e; font-size: 14px; }
+.reload-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ui-accent);
   transform-origin: left; transform: scaleX(0); }
+.banner { position: absolute; left: 50%; top: 60%; translate: -50% 0; margin: 0; font-size: 22px; font-weight: bold;
+  letter-spacing: 0.06em; animation: banner 2.2s ease-out forwards; }
+@keyframes banner { 0% { opacity: 0; scale: 1.4; } 10% { opacity: 1; scale: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+.tetris-panel { position: absolute; left: 16px; bottom: 16px; display: grid; gap: 4px; padding: 6px;
+  background: rgb(0 0 0 / 0.25); border: 2px solid rgb(255 255 255 / 0.12); transition: border-color 80ms, background 80ms; }
+.tetris-panel[data-active] { border-color: var(--ui-accent); background: rgb(0 0 0 / 0.55); }
+.tetris-panel canvas { display: block; }
+.tetris-hint, .tetris-lines { margin: 0; font-size: 11px; color: var(--ui-muted); }
+.tetris-panel[data-active] .tetris-hint { color: var(--ui-accent); }
 .net-stats { position: absolute; left: 20px; top: 14px; margin: 0; font-size: 11px; color: var(--ui-muted); }
 .room-code { position: absolute; left: 20px; top: 32px; margin: 0; font-size: 11px; color: var(--ui-muted); }
 .arena-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(6 8 16 / 0.6); }

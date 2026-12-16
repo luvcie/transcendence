@@ -1,11 +1,14 @@
 import { Packr } from "msgpackr";
 import type { InputCmd, PlayerState } from "./sim";
+import { TETRIS_KEY_MASK, type TetrisSync } from "./tetris";
 import { dequantPos, dequantVel, quantPos, quantVel } from "./quant";
 
 /**
  * Wire protocol. Every gameplay message travels as a Colyseus "bytes" message
  * whose payload is MessagePack, so the shape is a flat array of small integers:
- * no field names, no floats. A snapshot is ~25 bytes per player.
+ * no field names, no floats. A snapshot is ~30 bytes per player. The one
+ * exception is the tetris board, sent as the engine's save state when a piece
+ * locks (~1.2 KB, to its owner only).
  */
 export const Msg = {
   // client → server
@@ -19,6 +22,10 @@ export const Msg = {
   Kill: 14,
   Roster: 15,
   Phase: 16,
+  /** The receiving player's own tetris board, to resynchronise its prediction. */
+  Tetris: 17,
+  /** A player cleared enough lines for a new gun. */
+  Upgrade: 18,
 } as const;
 
 export type Phase = "waiting" | "countdown" | "playing" | "ended";
@@ -30,16 +37,17 @@ export const unpack = <T>(bytes: Uint8Array): T => packr.unpack(bytes) as T;
 
 // ── input ──────────────────────────────────────────────────────────────────
 export function encodeInput(c: InputCmd): Uint8Array {
-  return pack([c.seq, c.buttons, c.yaw, c.pitch, c.weapon, c.viewTick]);
+  return pack([c.seq, c.buttons, c.yaw, c.pitch, c.tetris, c.viewTick]);
 }
 
 export function decodeInput(bytes: Uint8Array): InputCmd | null {
   let a: unknown;
   try { a = unpack<unknown>(bytes); } catch { return null; }
   if (!Array.isArray(a) || a.length !== 6 || !a.every(n => Number.isSafeInteger(n))) return null;
-  const [seq, buttons, yaw, pitch, weapon, viewTick] = a as number[];
-  if (seq! < 0 || buttons! < 0 || buttons! > 63 || yaw! < 0 || yaw! > 65535 || Math.abs(pitch!) > 16000 || weapon! < 0 || weapon! > 15 || viewTick! < 0) return null;
-  return { seq: seq!, buttons: buttons!, yaw: yaw!, pitch: pitch!, weapon: weapon!, viewTick: viewTick! };
+  const [seq, buttons, yaw, pitch, tetris, viewTick] = a as number[];
+  if (seq! < 0 || buttons! < 0 || buttons! > 127 || yaw! < 0 || yaw! > 65535 || Math.abs(pitch!) > 16000
+    || tetris! < 0 || tetris! > TETRIS_KEY_MASK || viewTick! < 0) return null;
+  return { seq: seq!, buttons: buttons!, yaw: yaw!, pitch: pitch!, tetris: tetris!, viewTick: viewTick! };
 }
 
 // ── snapshot ───────────────────────────────────────────────────────────────
@@ -70,7 +78,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array {
   return pack([s.tick, s.ack, PHASES.indexOf(s.phase), s.phaseEnd, s.players.map(p => [
     p.id, quantPos(p.x), quantPos(p.y), quantPos(p.z), quantVel(p.vx), quantVel(p.vy), quantVel(p.vz),
     p.yaw, p.pitch, (p.grounded ? FLAG_GROUNDED : 0) | (p.alive ? FLAG_ALIVE : 0),
-    p.weapon, p.cooldown, p.hp, p.score, p.protectedTicks,
+    p.weapon, p.cooldown, p.hp, p.score, p.protectedTicks, p.ammo, p.reload, p.trigger,
   ])]);
 }
 
@@ -78,11 +86,12 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot {
   const [tick, ack, phase, phaseEnd, players] = unpack<[number, number, number, number, number[][]]>(bytes);
   return {
     tick, ack, phase: PHASES[phase]!, phaseEnd,
-    players: players.map(([id, x, y, z, vx, vy, vz, yaw, pitch, flags, weapon, cooldown, hp, score, protectedTicks]) => ({
+    players: players.map(([id, x, y, z, vx, vy, vz, yaw, pitch, flags, weapon, cooldown, hp, score, protectedTicks, ammo, reload, trigger]) => ({
       id: id!, x: dequantPos(x!), y: dequantPos(y!), z: dequantPos(z!),
       vx: dequantVel(vx!), vy: dequantVel(vy!), vz: dequantVel(vz!),
       yaw: yaw!, pitch: pitch!, grounded: (flags! & FLAG_GROUNDED) !== 0, alive: (flags! & FLAG_ALIVE) !== 0,
       weapon: weapon!, cooldown: cooldown!, hp: hp!, score: score!, protectedTicks: protectedTicks!,
+      ammo: ammo!, reload: reload!, trigger: trigger!,
     })),
   };
 }
@@ -95,7 +104,11 @@ export interface ShotMsg { shooter: number; weapon: number; origin: [number, num
 /** Sent to the shooter when the server confirms damage. */
 export interface HitMsg { target: number; damage: number; head: boolean; killed: boolean }
 export interface KillMsg { killer: number; victim: number; weapon: number; head: boolean }
-export interface PhaseMsg { phase: Phase; endTick: number; winner: number }
+/** Why a match ended. */
+export const EndReason = { None: 0, Frags: 1, TopOut: 2, Forfeit: 3 } as const;
+export type EndReason = (typeof EndReason)[keyof typeof EndReason];
+export interface PhaseMsg { phase: Phase; endTick: number; winner: number; reason: EndReason }
+export interface UpgradeMsg { player: number; weapon: number; piece: number }
 
 export const encodeWelcome = (m: WelcomeMsg) => pack([m.id, m.tick, m.roomId]);
 export function decodeWelcome(b: Uint8Array): WelcomeMsg {
@@ -128,10 +141,23 @@ export function decodeKill(b: Uint8Array): KillMsg {
   return { killer: killer!, victim: victim!, weapon: weapon!, head: head === 1 };
 }
 
-export const encodePhase = (m: PhaseMsg) => pack([PHASES.indexOf(m.phase), m.endTick, m.winner]);
+export const encodePhase = (m: PhaseMsg) => pack([PHASES.indexOf(m.phase), m.endTick, m.winner, m.reason]);
 export function decodePhase(b: Uint8Array): PhaseMsg {
-  const [phase, endTick, winner] = unpack<number[]>(b);
-  return { phase: PHASES[phase!]!, endTick: endTick!, winner: winner! };
+  const [phase, endTick, winner, reason] = unpack<number[]>(b);
+  return { phase: PHASES[phase!]!, endTick: endTick!, winner: winner!, reason: (reason ?? 0) as EndReason };
+}
+
+export const encodeUpgrade = (m: UpgradeMsg) => pack([m.player, m.weapon, m.piece]);
+export function decodeUpgrade(b: Uint8Array): UpgradeMsg {
+  const [player, weapon, piece] = unpack<number[]>(b);
+  return { player: player!, weapon: weapon!, piece: piece! };
+}
+
+/** The board travels as the engine's own exact save format. */
+export const encodeTetris = (m: TetrisSync) => pack([m.seq, m.held, m.lines, m.state]);
+export function decodeTetris(b: Uint8Array): TetrisSync {
+  const [seq, held, lines, state] = unpack<[number, number, number, TetrisSync["state"]]>(b);
+  return { seq, held, lines, state };
 }
 
 export const MAX_NAME_LENGTH = 16;

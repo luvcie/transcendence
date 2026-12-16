@@ -6,7 +6,12 @@ const $ = <T extends HTMLElement>(root: ParentNode, selector: string) => root.qu
 export class ArenaHud {
   private readonly hp: HTMLElement;
   private readonly hpFill: HTMLElement;
-  private readonly weapons: HTMLElement[];
+  private readonly gunIcon: HTMLElement;
+  private readonly gunName: HTMLElement;
+  private readonly ammo: HTMLElement;
+  private readonly reloadBar: HTMLElement;
+  private readonly banner: HTMLElement;
+  private bannerTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly scoreMe: HTMLElement;
   private readonly scoreThem: HTMLElement;
   private readonly nameMe: HTMLElement;
@@ -34,28 +39,11 @@ export class ArenaHud {
     this.stats = $(root, "[data-stats]");
     this.code = $(root, "[data-room-code]");
 
-    const slots = $(root, "[data-weapons]");
-    this.weapons = WEAPONS.map((w, i) => {
-      const slot = document.createElement("li");
-      slot.className = "weapon-slot";
-      const icon = document.createElement("span");
-      icon.className = "weapon-icon";
-      icon.setAttribute("aria-hidden", "true");
-      for (const [x, y] of w.cells) {
-        const mino = document.createElement("i");
-        mino.style.gridColumn = String(x + 1);
-        mino.style.gridRow = String(2 - y);
-        mino.style.background = w.color;
-        icon.append(mino);
-      }
-      const label = document.createElement("span");
-      label.textContent = `${i + 1} ${w.name}`;
-      const cooldown = document.createElement("span");
-      cooldown.className = "weapon-cooldown";
-      slot.append(icon, label, cooldown);
-      slots.append(slot);
-      return slot;
-    });
+    this.gunIcon = $(root, "[data-gun-icon]");
+    this.gunName = $(root, "[data-gun-name]");
+    this.ammo = $(root, "[data-ammo]");
+    this.reloadBar = $(root, "[data-reload]");
+    this.banner = $(root, "[data-banner]");
   }
 
   /** Writes text only when it changed, so per-frame calls cost nothing. */
@@ -71,18 +59,44 @@ export class ArenaHud {
     if (this.last.get("hpw") !== pct) {
       this.last.set("hpw", pct);
       this.hpFill.style.width = pct;
-      this.hpFill.dataset.low = hp <= 30 ? "true" : "false";
+      this.hpFill.dataset.low = hp <= MAX_HP * 0.3 ? "true" : "false";
     }
   }
 
-  setWeapon(selected: number, cooldownFraction: number) {
-    const key = `${selected}:${cooldownFraction.toFixed(2)}`;
-    if (this.last.get("weapon") === key) return;
-    this.last.set("weapon", key);
-    this.weapons.forEach((slot, i) => {
-      slot.toggleAttribute("data-selected", i === selected);
-      (slot.lastElementChild as HTMLElement).style.transform = `scaleX(${i === selected ? cooldownFraction : 0})`;
-    });
+  /** The gun in hand, its magazine, and reload progress from 0 to 1 (or -1 when not reloading). */
+  setWeapon(weapon: number, ammo: number, reload: number) {
+    const def = WEAPONS[weapon]!;
+    if (this.last.get("gun") !== def.name) {
+      this.last.set("gun", def.name);
+      this.gunName.textContent = def.name;
+      this.gunIcon.replaceChildren(...def.cells.map(([x, y]) => {
+        const mino = document.createElement("i");
+        mino.style.gridColumn = String(x + 1);
+        mino.style.gridRow = String(2 - y);
+        mino.style.background = def.color;
+        return mino;
+      }));
+    }
+    this.text("ammo", this.ammo, reload >= 0 ? "Reloading" : `${ammo} / ${def.magazine}`);
+    const bar = reload >= 0 ? reload.toFixed(2) : "-";
+    if (this.last.get("reload") !== bar) {
+      this.last.set("reload", bar);
+      this.reloadBar.hidden = reload < 0;
+      this.reloadBar.style.transform = `scaleX(${Math.max(0, reload)})`;
+    }
+    this.ammo.dataset.empty = ammo === 0 || reload >= 0 ? "true" : "false";
+  }
+
+  /** A short announcement under the crosshair, such as a new gun. */
+  announce(text: string, color: string) {
+    this.banner.textContent = text;
+    this.banner.style.color = color;
+    this.banner.hidden = false;
+    this.banner.style.animation = "none";
+    void this.banner.offsetWidth;
+    this.banner.style.animation = "";
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => { this.banner.hidden = true; }, 2200);
   }
 
   setScores(meName: string, me: number, themName: string, them: number) {
@@ -125,7 +139,7 @@ export class ArenaHud {
   }
 
   hurt(amount: number) {
-    this.vignette.style.opacity = String(Math.min(0.85, 0.25 + amount / 80));
+    this.vignette.style.opacity = String(Math.min(0.85, 0.25 + (amount / MAX_HP) * 0.8));
     this.vignette.style.transition = "none";
     void this.vignette.offsetWidth;
     this.vignette.style.transition = "";

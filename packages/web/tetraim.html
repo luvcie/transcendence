@@ -58,10 +58,15 @@
         </details>
 
         <dl class="controls">
-          <div><dt>Move</dt><dd>WASD / arrows</dd></div>
+          <div><dt>Move</dt><dd>WASD</dd></div>
           <div><dt>Jump</dt><dd>Space</dd></div>
           <div><dt>Shoot</dt><dd>Left click</dd></div>
-          <div><dt>Weapons</dt><dd>1 2 3, Q, wheel</dd></div>
+          <div><dt>Reload</dt><dd>R</dd></div>
+          <div><dt>Tetris, anytime</dt><dd>Arrows + Ctrl</dd></div>
+          <div><dt>Tetris, right click held</dt><dd>WASD + Space</dd></div>
+          <div><dt>Move piece</dt><dd>← → / A D</dd></div>
+          <div><dt>Rotate / flip</dt><dd>↓ ↑ / S W</dd></div>
+          <div><dt>Hard drop</dt><dd>Ctrl / Space (right click held)</dd></div>
           <div><dt>Release mouse</dt><dd>Esc</dd></div>
         </dl>
       </section>
@@ -82,8 +87,21 @@
         </div>
         <ul class="feed" data-feed></ul>
         <p class="center-message" data-center hidden></p>
-        <div class="health"><span class="health-value" data-hp-value>100</span><span class="health-bar"><span data-hp-fill></span></span></div>
-        <ol class="weapons" data-weapons></ol>
+        <p class="banner" data-banner hidden></p>
+        <div class="tetris-panel" data-tetris>
+          <p class="tetris-hint">Arrows + Ctrl, or hold right click</p>
+          <canvas></canvas>
+          <p class="tetris-lines" data-tetris-lines></p>
+        </div>
+        <div class="loadout">
+          <div class="health"><span class="health-value" data-hp-value>10</span><span class="health-bar"><span data-hp-fill></span></span></div>
+          <div class="gun">
+            <span class="gun-icon" data-gun-icon></span>
+            <span class="gun-name" data-gun-name></span>
+            <span class="ammo" data-ammo></span>
+            <span class="reload-bar" data-reload hidden></span>
+          </div>
+        </div>
         <p class="net-stats" data-stats></p>
         <p class="room-code">Room <span data-room-code></span></p>
       </div>

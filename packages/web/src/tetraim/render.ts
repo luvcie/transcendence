@@ -9,11 +9,16 @@ import { Vector2, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { ARENA, CELL, EYE_OFFSET, PLAYER_HALF_HEIGHT, WEAPONS } from "@42tris/tetraim";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { ARENA, CELL, EYE_OFFSET, PLAYER_HALF_HEIGHT } from "@42tris/tetraim";
 import { BoxBuilder, hexColor } from "./geometry";
+import type { GunModel } from "./gun-models";
 
 const SKY = hexColor("#0c0f1c");
 export const PLAYER_COLOR = "#2f6bff";
+/** Where the first-person gun sits relative to the eye, and its size per cube. */
+export const VIEW_MODEL_POSITION = new Vector3(0.13, -0.12, 0.2);
+const VIEW_MODEL_CUBE = 0.035;
 
 ShaderStore.ShadersStore.tetraimBlockVertexShader = `
 precision highp float;
@@ -103,15 +108,24 @@ function meshFrom(scene: Scene, name: string, builder: BoxBuilder, material: Sha
   return mesh;
 }
 
-/** A tetromino weapon built from cubes, barrel along +z, muzzle at the origin's +z end. */
-function weaponMesh(scene: Scene, index: number, cube: number, material: ShaderMaterial): { mesh: Mesh; muzzle: Vector3 } {
-  const def = WEAPONS[index]!;
-  const color = hexColor(def.color);
-  const maxX = Math.max(...def.cells.map(c => c[0]));
-  const b = new BoxBuilder();
-  for (const [x, y] of def.cells) b.box(0, y * cube, (x - maxX) * cube, cube / 2, cube / 2, cube / 2, color, cube);
-  const mesh = meshFrom(scene, `weapon-${def.piece}`, b, material);
-  return { mesh, muzzle: new Vector3(0, 0, cube / 2) };
+/**
+ * A gun from its model, scaled so one tetromino cube is `cube` metres. The
+ * models carry their own bevels, so the block shader's outline is turned off
+ * by giving every vertex the same uv.
+ */
+function gunMesh(scene: Scene, model: GunModel, index: number, cube: number, material: ShaderMaterial): { mesh: Mesh; muzzle: Vector3 } {
+  const data = new VertexData();
+  data.positions = model.positions;
+  data.normals = model.normals;
+  data.colors = model.colors;
+  data.uvs = new Float32Array((model.positions.length / 3) * 2).fill(0.5);
+  data.indices = model.indices;
+  const mesh = new Mesh(`gun-${index}`, scene);
+  data.applyToMesh(mesh, false);
+  mesh.material = material;
+  mesh.isPickable = false;
+  mesh.scaling.setAll(cube);
+  return { mesh, muzzle: new Vector3(...model.muzzle) };
 }
 
 interface FxBox {
@@ -271,7 +285,7 @@ export class TetraimRenderer {
   private slowTime = 0;
   private fastTime = 0;
 
-  constructor(readonly canvas: HTMLCanvasElement, options: { antialias: boolean }) {
+  constructor(readonly canvas: HTMLCanvasElement, guns: readonly GunModel[], options: { antialias: boolean }) {
     this.engine = new Engine(canvas, options.antialias, {
       stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance", audioEngine: false,
       doNotHandleContextLost: true, adaptToDeviceRatio: false,
@@ -296,8 +310,8 @@ export class TetraimRenderer {
     const worldMaterial = blockMaterial(scene, "arena");
     this.buildArena(worldMaterial);
 
-    this.opponent = this.buildPlayer();
-    this.viewModel = this.buildViewModel();
+    this.opponent = this.buildPlayer(guns);
+    this.viewModel = this.buildViewModel(guns);
     this.fx = new FxBatch(scene);
     // Everything is set up; stop Babylon re-checking materials every frame.
     scene.blockMaterialDirtyMechanism = true;
@@ -330,7 +344,7 @@ export class TetraimRenderer {
     mesh.alwaysSelectAsActiveMesh = true;
   }
 
-  private buildPlayer(): PlayerModel {
+  private buildPlayer(guns: readonly GunModel[]): PlayerModel {
     const scene = this.scene;
     const material = blockMaterial(scene, "opponent");
     const b = new BoxBuilder();
@@ -344,9 +358,9 @@ export class TetraimRenderer {
     body.parent = root;
     const weaponPivot = new TransformNode("opponent-weapon", scene);
     weaponPivot.parent = root;
-    weaponPivot.position.set(CELL / 2 + 0.1, EYE_OFFSET - 0.35, 0.1);
-    const built = WEAPONS.map((_, i) => weaponMesh(scene, i, 0.12, material));
-    for (const w of built) { w.mesh.parent = weaponPivot; w.mesh.position.z = 0.3; }
+    weaponPivot.position.set(CELL / 2 + 0.08, EYE_OFFSET - 0.4, 0.05);
+    const built = guns.map((g, i) => gunMesh(scene, g, i, 0.1, material));
+    for (const w of built) w.mesh.parent = weaponPivot;
     root.setEnabled(false);
     const tmp = new Vector3();
     let current = 0;
@@ -364,13 +378,13 @@ export class TetraimRenderer {
     };
   }
 
-  private buildViewModel(): ViewModel {
+  private buildViewModel(guns: readonly GunModel[]): ViewModel {
     const scene = this.scene;
     const material = blockMaterial(scene, "view-model", false);
     const root = new TransformNode("view-model", scene);
     root.parent = this.camera;
-    root.position.set(0.2, -0.19, 0.42);
-    const built = WEAPONS.map((_, i) => weaponMesh(scene, i, 0.06, material));
+    root.position.copyFrom(VIEW_MODEL_POSITION);
+    const built = guns.map((g, i) => gunMesh(scene, g, i, VIEW_MODEL_CUBE, material));
     for (const w of built) {
       w.mesh.parent = root;
       w.mesh.renderingGroupId = 1;

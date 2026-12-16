@@ -1,15 +1,16 @@
 import { SPAWNS, type SpawnPoint } from "../arena";
 import {
   COUNTDOWN_TICKS, FRAG_LIMIT, HISTORY_TICKS, KILL_Y, MAX_HP, MAX_INPUT_TOKENS, MAX_QUEUED_INPUTS,
-  MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, SPAWN_PROTECTION_TICKS,
+  MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, SPAWN_PROTECTION_TICKS, STARVE_TICKS, TICK_RATE,
 } from "../constants";
 import type { ArenaPhysics, Hitbox } from "../physics";
 import {
-  cleanName, encodeHit, encodeKill, encodePhase, encodeRoster, encodeShot, encodeSnapshot, encodeWelcome, Msg,
-  type Phase, type PlayerSnapshot,
+  cleanName, EndReason, encodeHit, encodeKill, encodePhase, encodeRoster, encodeShot, encodeSnapshot, encodeTetris,
+  encodeUpgrade, encodeWelcome, Msg, type Phase, type PlayerSnapshot,
 } from "../protocol";
 import { VIEW_TICK_SCALE, quantYaw } from "../quant";
-import { eyeOf, shotDirections, spawnState, stepPlayer, tracePellet, type InputCmd, type PlayerState, type ShotTarget } from "../sim";
+import { equip, eyeOf, shotDirections, spawnState, stepPlayer, tracePellet, type InputCmd, type PlayerState, type ShotTarget } from "../sim";
+import { TetrisRunner } from "../tetris";
 import { WEAPONS } from "../weapons";
 
 /** Where a match sends a player's messages; a Colyseus client in production. */
@@ -37,7 +38,16 @@ export interface MatchPlayer {
   /** Last input accepted into the queue. */
   lastQueued: number;
   wantsRematch: boolean;
+  /** The player's tetris board; null outside a match. */
+  tetris: TetrisRunner | null;
+  /** Input sequence of the last board sent to the player. */
+  syncedSeq: number;
+  /** Ticks since the last input from the player. */
+  idle: number;
 }
+
+/** A board is resent to its player at least this often, in inputs. */
+const TETRIS_SYNC_INPUTS = 2 * TICK_RATE;
 
 interface HistoryEntry { tick: number; x: number; y: number; z: number; alive: boolean }
 
@@ -53,6 +63,7 @@ export class Match {
   phase: Phase = "waiting";
   phaseEnd = 0;
   winner = -1;
+  reason: EndReason = EndReason.None;
 
   constructor(private readonly physics: ArenaPhysics, private readonly roomId: string) {
     for (let id = 0; id < 2; id++) {
@@ -73,6 +84,7 @@ export class Match {
       state: spawnState(spawn), hitbox: this.physics.createHitbox(),
       yaw: quantYaw(spawn.yaw), pitch: 0, alive: true, hp: MAX_HP, score: 0, respawnTick: 0,
       protectedUntil: 0, queue: [], tokens: 2, ack: 0, lastQueued: 0, wantsRematch: false,
+      tetris: null, syncedSeq: 0, idle: 0,
     };
     this.players.set(key, player);
     this.greet(player);
@@ -84,7 +96,14 @@ export class Match {
   greet(player: MatchPlayer) {
     player.peer.send(Msg.Welcome, encodeWelcome({ id: player.id, tick: this.tick, roomId: this.roomId }));
     this.broadcastRoster();
-    player.peer.send(Msg.Phase, encodePhase({ phase: this.phase, endTick: this.phaseEnd, winner: this.winner }));
+    player.peer.send(Msg.Phase, encodePhase({ phase: this.phase, endTick: this.phaseEnd, winner: this.winner, reason: this.reason }));
+    this.syncTetris(player);
+  }
+
+  private syncTetris(p: MatchPlayer) {
+    if (!p.tetris) return;
+    p.syncedSeq = p.tetris.seq;
+    p.peer.send(Msg.Tetris, encodeTetris(p.tetris.sync()));
   }
 
   reconnect(key: string, peer: MatchPeer) {
@@ -105,7 +124,8 @@ export class Match {
     const remaining = [...this.players.values()][0];
     // Walking out of a live match forfeits it.
     const winner = remaining && (this.phase === "playing" || this.phase === "countdown") ? remaining.id : -1;
-    this.setPhase("waiting", 0, winner);
+    if (remaining) remaining.tetris = null;
+    this.setPhase("waiting", 0, winner, winner >= 0 ? EndReason.Forfeit : EndReason.None);
   }
 
   queueInput(key: string, cmd: InputCmd) {
@@ -127,11 +147,12 @@ export class Match {
     this.broadcast(Msg.Roster, encodeRoster([...this.players.values()].map(p => ({ id: p.id, name: p.name }))));
   }
 
-  private setPhase(phase: Phase, end: number, winner = -1) {
+  private setPhase(phase: Phase, end: number, winner = -1, reason: EndReason = EndReason.None) {
     this.phase = phase;
     this.phaseEnd = end;
     this.winner = winner;
-    this.broadcast(Msg.Phase, encodePhase({ phase, endTick: end, winner }));
+    this.reason = reason;
+    this.broadcast(Msg.Phase, encodePhase({ phase, endTick: end, winner, reason }));
   }
 
   private startCountdown() {
@@ -139,12 +160,14 @@ export class Match {
       this.respawn(p, SPAWNS[p.id]!);
       p.score = 0;
       p.wantsRematch = false;
+      p.tetris = null;
     }
     this.setPhase("countdown", this.tick + COUNTDOWN_TICKS);
   }
 
   private respawn(p: MatchPlayer, spawn: SpawnPoint) {
-    Object.assign(p.state, spawnState(spawn, p.state.weapon));
+    // Everyone respawns with the default J-Gun.
+    Object.assign(p.state, spawnState(spawn));
     p.yaw = quantYaw(spawn.yaw);
     p.pitch = 0;
     p.alive = true;
@@ -170,13 +193,20 @@ export class Match {
       // Each client earns one input per tick, with a small bank to absorb
       // network jitter; a client can't move faster by sending more.
       p.tokens = Math.min(p.tokens + 1, MAX_INPUT_TOKENS);
+      let simulated = false;
       while (p.queue.length > 0 && p.tokens >= 1) {
         p.tokens--;
         this.simulate(p, p.queue.shift()!);
+        simulated = true;
       }
+      if (simulated) p.idle = 0;
+      // A silent player (hidden tab, stalled connection) still lives in the
+      // match: their board keeps falling and gravity keeps pulling. The
+      // inputs they send late for these ticks are dropped as stale.
+      else if (++p.idle > STARVE_TICKS) this.simulate(p, this.idleInput(p));
     }
 
-    if (this.phase === "countdown" && this.tick >= this.phaseEnd) this.setPhase("playing", 0);
+    if (this.phase === "countdown" && this.tick >= this.phaseEnd) this.startPlaying();
     for (const p of this.players.values()) {
       if (!p.alive && this.tick >= p.respawnTick && this.phase !== "ended") this.respawn(p, this.farthestSpawn(p));
       if (p.alive && p.state.y < KILL_Y) this.kill(p, p, 0, false);
@@ -192,13 +222,43 @@ export class Match {
     if (this.tick % SNAPSHOT_EVERY === 0) this.sendSnapshots();
   }
 
+  private idleInput(p: MatchPlayer): InputCmd {
+    p.lastQueued++;
+    return { seq: p.lastQueued, buttons: 0, yaw: p.yaw, pitch: p.pitch, tetris: 0, viewTick: 0 };
+  }
+
+  private startPlaying() {
+    this.setPhase("playing", 0);
+    // Both boards deal the same pieces.
+    const seed = (Math.random() * 0x100000000) >>> 0;
+    for (const p of this.players.values()) {
+      p.tetris = TetrisRunner.create(seed, p.lastQueued);
+      this.syncTetris(p);
+    }
+  }
+
   private simulate(p: MatchPlayer, cmd: InputCmd) {
     p.ack = cmd.seq;
     p.yaw = cmd.yaw;
     p.pitch = cmd.pitch;
+    if (p.tetris && this.phase === "playing") this.stepTetris(p, p.tetris, cmd);
     if (!p.alive) return;
     const fired = stepPlayer(this.physics, p.state, cmd, this.phase === "playing");
     if (fired) this.fire(p, cmd);
+  }
+
+  /** The board keeps running while its player is dead: it never pauses. */
+  private stepTetris(p: MatchPlayer, tetris: TetrisRunner, cmd: InputCmd) {
+    const r = tetris.step(cmd.seq, cmd.tetris);
+    if (r.upgrade >= 0) {
+      if (p.alive) equip(p.state, r.upgrade);
+      this.broadcast(Msg.Upgrade, encodeUpgrade({ player: p.id, weapon: r.upgrade, piece: r.piece }));
+    }
+    if (r.locked || tetris.topOut || tetris.seq - p.syncedSeq >= TETRIS_SYNC_INPUTS) this.syncTetris(p);
+    if (tetris.topOut) {
+      const other = [...this.players.values()].find(o => o !== p);
+      this.setPhase("ended", 0, other?.id ?? -1, EndReason.TopOut);
+    }
   }
 
   /** Where a player was at a fractional past tick, as the shooter saw them. */
@@ -228,13 +288,13 @@ export class Match {
     const origin = eyeOf(shooter.state);
     const ends: [number, number, number][] = [];
     const damage = new Map<MatchPlayer, { amount: number; head: boolean }>();
-    for (const dir of shotDirections(cmd, shooter.state.weapon, shooter.id)) {
+    for (const dir of shotDirections(cmd, shooter.state.weapon, shooter.id, shooter.state.trigger)) {
       const r = tracePellet(this.physics, origin, dir, weapon.range, targets);
       ends.push([r.ex, r.ey, r.ez]);
       if (r.hitId < 0) continue;
       const target = targets.find(t => t.id === r.hitId)!.player;
       const d = damage.get(target) ?? { amount: 0, head: false };
-      d.amount += Math.round(weapon.damage * (r.head ? weapon.headMultiplier : 1));
+      d.amount += r.head ? weapon.headDamage : weapon.damage;
       d.head ||= r.head;
       damage.set(target, d);
     }
@@ -255,7 +315,7 @@ export class Match {
     victim.respawnTick = this.tick + RESPAWN_TICKS;
     if (killer !== victim && this.phase === "playing") killer.score++;
     this.broadcast(Msg.Kill, encodeKill({ killer: killer.id, victim: victim.id, weapon, head }));
-    if (this.phase === "playing" && killer.score >= FRAG_LIMIT) this.setPhase("ended", 0, killer.id);
+    if (this.phase === "playing" && killer.score >= FRAG_LIMIT) this.setPhase("ended", 0, killer.id, EndReason.Frags);
   }
 
   private sendSnapshots() {

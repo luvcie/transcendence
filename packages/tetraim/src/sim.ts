@@ -14,6 +14,11 @@ export interface PlayerState {
   weapon: number;
   /** Ticks until the current weapon may fire. */
   cooldown: number;
+  ammo: number;
+  /** Ticks left until the magazine is full again; 0 when not reloading. */
+  reload: number;
+  /** How many ticks in a row the fire button has been held. */
+  trigger: number;
 }
 
 /**
@@ -25,19 +30,33 @@ export interface InputCmd {
   buttons: number;
   yaw: number;
   pitch: number;
-  weapon: number;
+  /** Keys for the player's tetris board (see TetrisKey). */
+  tetris: number;
   /** The server tick the client was displaying the opponent at, × VIEW_TICK_SCALE. */
   viewTick: number;
 }
 
-export function spawnState(spawn: SpawnPoint, weapon = 0): PlayerState {
-  return { x: snapPos(spawn.x), y: snapPos(spawn.y), z: snapPos(spawn.z), vx: 0, vy: 0, vz: 0, grounded: false, weapon, cooldown: 0 };
+/** A freshly spawned player, holding a loaded J-Gun. */
+export function spawnState(spawn: SpawnPoint): PlayerState {
+  return {
+    x: snapPos(spawn.x), y: snapPos(spawn.y), z: snapPos(spawn.z), vx: 0, vy: 0, vz: 0, grounded: false,
+    weapon: 0, cooldown: 0, ammo: WEAPONS[0]!.magazine, reload: 0, trigger: 0,
+  };
+}
+
+/** Hands the player a loaded gun, which takes a moment to raise. */
+export function equip(s: PlayerState, weapon: number): void {
+  s.weapon = weapon;
+  s.ammo = WEAPONS[weapon]!.magazine;
+  s.reload = 0;
+  s.cooldown = WEAPON_SWITCH_TICKS;
 }
 
 export function copyState(from: PlayerState, to: PlayerState): PlayerState {
   to.x = from.x; to.y = from.y; to.z = from.z;
   to.vx = from.vx; to.vy = from.vy; to.vz = from.vz;
   to.grounded = from.grounded; to.weapon = from.weapon; to.cooldown = from.cooldown;
+  to.ammo = from.ammo; to.reload = from.reload; to.trigger = from.trigger;
   return to;
 }
 
@@ -52,11 +71,12 @@ function approach(current: number, target: number, maxDelta: number): number {
  * exactly this, on the same arena.
  */
 export function stepPlayer(physics: ArenaPhysics, s: PlayerState, cmd: InputCmd, canFire: boolean): boolean {
-  if (cmd.weapon !== s.weapon && cmd.weapon >= 0 && cmd.weapon < WEAPONS.length) {
-    s.weapon = cmd.weapon;
-    s.cooldown = Math.max(s.cooldown, WEAPON_SWITCH_TICKS);
-  }
+  const gun = WEAPONS[s.weapon]!;
   if (s.cooldown > 0) s.cooldown--;
+  if (s.reload > 0 && --s.reload === 0) s.ammo = gun.magazine;
+  const firing = (cmd.buttons & Button.Fire) !== 0;
+  s.trigger = firing ? Math.min(s.trigger + 1, 6000) : 0;
+  if (cmd.buttons & Button.Reload && s.reload === 0 && s.ammo < gun.magazine) s.reload = gun.reloadTicks;
 
   const yaw = dequantYaw(cmd.yaw);
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
@@ -94,11 +114,16 @@ export function stepPlayer(physics: ArenaPhysics, s: PlayerState, cmd: InputCmd,
   s.vy = snapVel(s.vy);
   s.vz = snapVel(s.vz);
 
-  if (canFire && b & Button.Fire && s.cooldown === 0) {
-    s.cooldown = WEAPONS[s.weapon]!.cooldownTicks;
-    return true;
+  if (!canFire || !firing || s.cooldown > 0 || s.reload > 0) return false;
+  if (s.ammo < gun.ammoPerShot) {
+    // Pulling the trigger on an empty magazine reloads it.
+    s.reload = gun.reloadTicks;
+    return false;
   }
-  return false;
+  s.ammo -= gun.ammoPerShot;
+  s.cooldown = gun.cooldownTicks;
+  if (s.ammo < gun.ammoPerShot) s.reload = gun.reloadTicks;
+  return true;
 }
 
 /** Aim direction for quantised yaw/pitch: +z forward at yaw 0, +y up, positive pitch looks up. */
@@ -108,15 +133,17 @@ export function aimVector(yawQ: number, pitchQ: number): [number, number, number
   return [Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp];
 }
 
-/** Unit direction of every pellet of a shot. */
-export function shotDirections(cmd: Pick<InputCmd, "seq" | "yaw" | "pitch">, weapon: number, playerId: number): [number, number, number][] {
+/** Unit direction of every bullet of a shot; triggerTicks is the shooter's PlayerState.trigger. */
+export function shotDirections(
+  cmd: Pick<InputCmd, "seq" | "yaw" | "pitch">, weapon: number, playerId: number, triggerTicks: number,
+): [number, number, number][] {
   const def = WEAPONS[weapon]!;
   const [fx, fy, fz] = aimVector(cmd.yaw, cmd.pitch);
   const yaw = dequantYaw(cmd.yaw), pitch = dequantPitch(cmd.pitch);
   // Right and up vectors of the view.
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   const ux = -Math.sin(yaw) * Math.sin(pitch), uy = Math.cos(pitch), uz = -Math.cos(yaw) * Math.sin(pitch);
-  return pelletOffsets(def, cmd.seq, playerId).map(([a, b]) => {
+  return pelletOffsets(def, cmd.seq, playerId, triggerTicks).map(([a, b]) => {
     const x = fx + rx * a + ux * b, y = fy + uy * b, z = fz + rz * a + uz * b;
     const l = Math.hypot(x, y, z);
     return [x / l, y / l, z / l];
@@ -156,6 +183,6 @@ export function tracePellet(
   return { ex: ox + dx * best, ey: oy + dy * best, ez: oz + dz * best, hitId, head };
 }
 
-export function makeInput(seq: number, buttons: number, yaw: number, pitch: number, weapon: number, viewTick = 0): InputCmd {
-  return { seq, buttons, yaw: quantYaw(yaw), pitch: quantPitch(pitch), weapon, viewTick };
+export function makeInput(seq: number, buttons: number, yaw: number, pitch: number, tetris = 0, viewTick = 0): InputCmd {
+  return { seq, buttons, yaw: quantYaw(yaw), pitch: quantPitch(pitch), tetris, viewTick };
 }

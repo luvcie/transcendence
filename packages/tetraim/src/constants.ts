@@ -14,6 +14,11 @@ export const HISTORY_TICKS = 64;
 /** Inputs a client may bank before the server drops them (absorbs jitter, caps speed hacks). */
 export const MAX_INPUT_TOKENS = 8;
 export const MAX_QUEUED_INPUTS = 32;
+/**
+ * A player who sends no input for this long (hidden tab, stalled network) is
+ * simulated anyway with an idle input, so their tetris board keeps falling.
+ */
+export const STARVE_TICKS = TICK_RATE / 2;
 
 /** The player is an upright I tetromino: four 0.5 m cubes stacked, 2 m tall. */
 export const CELL = 0.5;
@@ -32,7 +37,8 @@ export const JUMP_SPEED = 7.4;
 export const MAX_FALL_SPEED = 40;
 export const KILL_Y = -30;
 
-export const MAX_HP = 100;
+/** Damage is counted in small integers: a J-Gun body shot takes 1 of 10. */
+export const MAX_HP = 10;
 export const FRAG_LIMIT = 10;
 export const RESPAWN_TICKS = 2 * TICK_RATE;
 export const COUNTDOWN_TICKS = 3 * TICK_RATE;
@@ -48,4 +54,5 @@ export const Button = {
   Right: 8,
   Jump: 16,
   Fire: 32,
+  Reload: 64,
 } as const;
