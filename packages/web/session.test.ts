@@ -18,6 +18,24 @@ function checkpoint(): Checkpoint {
     owner: { generation: 0, epoch: 0, nextSeq: 1, resolvedThroughSeq: 0, pendingAccepted: [], rejections: [] },
     clock: { currentTargetFrame: 0, simulationNow: 0, origin: 0, pausedTotal: 0, commitDelayMs: 100, frozen: false }, roundDurations: [], events: [] };
 }
+
+test("online sessions remove the obsolete profile identifier and never send it", () => {
+  const profile = storage();
+  profile.setItem("42tris.profile", "old-identifier");
+  profile.setItem("42tris.name", "Player");
+  const sent: ClientCommand[] = [];
+  let open = () => {};
+  const session = new Session({ now: () => 0, storage: storage(), profile, clearKeys() {},
+    connect(callbacks) { open = callbacks.open; return { send: command => sent.push(command), close() {} }; } });
+  expect(profile.getItem("42tris.profile")).toBeNull();
+  expect(profile.getItem("42tris.name")).toBe("Player");
+  session.start();
+  open();
+  expect(sent[0]).toMatchObject({ type: "hello", name: "Player" });
+  expect(sent[0]).not.toHaveProperty("guestProfileId");
+  session.receive({ type: "error", code: "SESSION_EXPIRED", message: "expired" });
+  expect(sent.at(-1)).not.toHaveProperty("guestProfileId");
+});
 function harness() {
   let now = 0, clears = 0;
   const timers = new Map<object, { at: number; callback: () => void }>();

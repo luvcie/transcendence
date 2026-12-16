@@ -12,7 +12,7 @@ export interface Transport {
 export interface SessionOptions {
   now(): number;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
-  profile: Pick<Storage, "getItem" | "setItem">;
+  profile: Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "removeItem">>;
   connect(callbacks: { open(): void; message(message: ServerMessage): void; close(): void }): Transport;
   clearKeys(): void;
   skin?(): string;
@@ -105,6 +105,7 @@ export class Session {
     this.requestedLeadMs = options.inputLeadMs === "auto" ? 0 : normalizeInputLead(options.inputLeadMs);
     this.leadMode = this.adaptive ? "adaptive" : options.inputLeadMs !== undefined && options.inputLeadMs === this.requestedLeadMs ? "fixed" : "zero";
     this.diagnostics = options.diagnostics;
+    try { options.profile.removeItem?.("42tris.profile"); } catch { /* Storage is optional. */ }
     this.name = this.read(options.profile, "42tris.name") || "Guest";
     this.diagnostics?.attach(options.now, () => {
       const state = this.checkpoint?.state;
@@ -170,14 +171,9 @@ export class Session {
     this.socket = this.options.connect({
       open: () => {
         if (serial !== this.serial) return;
-        let profile = this.read(this.options.profile, "42tris.profile");
-        if (!profile) {
-          profile = `guest-${this.options.now()}-${Math.random().toString(36).slice(2)}`;
-          this.store(this.options.profile, "42tris.profile", profile);
-        }
         const skin = this.options.skin?.();
         this.sharedSkin = skin ?? "";
-        this.socket?.send({ type: "hello", name: this.name, guestProfileId: profile,
+        this.socket?.send({ type: "hello", name: this.name,
           ...(skin ? { skin } : {}),
           resumeToken: this.read(this.options.storage, "42tris.resume") || undefined });
       },
@@ -700,8 +696,7 @@ export class Session {
           this.resetLead();
           this.diagnostics?.identityChanged();
           this.invalidate();
-          this.socket?.send({ type: "hello", name: this.name,
-            guestProfileId: this.read(this.options.profile, "42tris.profile") || undefined });
+          this.socket?.send({ type: "hello", name: this.name });
           this.status = "Session expired or server restarted. Previous game is unavailable; join a room again.";
           this.notice = this.status;
         } else if (message.code === "SEQ_GAP") {

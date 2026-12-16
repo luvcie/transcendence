@@ -173,6 +173,32 @@ test("phone portrait keeps board-side HUD and touch controls without overlap", a
   }
 });
 
+test("legal footer does not make mobile gameplay scroll", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    await page.goto("/");
+    await expect(page.locator(".site-footer")).toBeVisible();
+    await page.locator("main").evaluate(main => main.classList.add("match-active"));
+    await expect(page.locator(".site-footer")).toBeHidden();
+    await page.locator("main").evaluate(main => main.classList.remove("match-active"));
+    await startSolo(page, "Sprint 40L");
+    await expect(page.locator(".site-footer")).toBeHidden();
+    for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+      await page.setViewportSize(viewport);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+    }
+    await page.locator("#home-button").click();
+    await expect(page.locator(".site-footer")).toBeVisible();
+    await page.goto("/tetorisueditor");
+    await expect(page.locator(".site-footer")).toBeVisible();
+    await page.locator("#emoji-play").click();
+    await expect(page.locator(".site-footer")).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
 test("Tetorisu Editor play mode retains its original below-board HUD layout", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/tetorisueditor");

@@ -21,7 +21,7 @@ export const DEFAULT_KEYBINDS: Keybinds = {
   hardDrop: [" ", ""],
   clockwise: ["arrowup", "x"],
   counterclockwise: ["z", "control"],
-  rotate180: ["<", ""],
+  rotate180: ["a", ""],
   hold: ["shift", ""],
   restart: ["r", ""],
   pause: ["escape", ""],
