@@ -1,4 +1,4 @@
-import { ACTIONS, DEFAULT_KEYBINDS, actionForKey, actionNames, keyLabel, parseKeybinds, type Action, type Keybinds } from "./keybinds";
+import { ACTIONS, ASHLEY_KEYBINDS, DEFAULT_KEYBINDS, actionForKey, actionNames, keyLabel, parseKeybinds, type Action, type Keybinds } from "./keybinds";
 import { updatePreferences, withPreferenceLock } from "./preference-storage";
 
 const storageKey = "42tris.keybinds";
@@ -104,6 +104,9 @@ export function setupKeybinds(bindings: Keybinds): () => void {
     }
     setBinding(capture.action, capture.slot, key);
   }, true);
+  document.querySelector("#ashley-keybinds")!.addEventListener("click", () => {
+    save(() => structuredClone(ASHLEY_KEYBINDS));
+  });
   document.querySelector("#reset-keybinds")!.addEventListener("click", () => {
     save(() => structuredClone(DEFAULT_KEYBINDS));
   });

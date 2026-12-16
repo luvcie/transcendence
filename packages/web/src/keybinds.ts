@@ -26,6 +26,18 @@ export const DEFAULT_KEYBINDS: Keybinds = {
   restart: ["r", ""],
   pause: ["escape", ""],
 };
+export const ASHLEY_KEYBINDS: Keybinds = {
+  left: ["a", ""],
+  right: ["d", ""],
+  softDrop: [" ", ""],
+  hardDrop: ["s", ""],
+  clockwise: ["e", ""],
+  counterclockwise: ["q", ""],
+  rotate180: ["r", ""],
+  hold: ["shift", ""],
+  restart: ["backspace", ""],
+  pause: ["escape", ""],
+};
 export const actionNames = Object.keys(ACTIONS) as Action[];
 
 export function keyLabel(key: string): string {

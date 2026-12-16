@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEYBINDS, actionForKey, parseKeybinds, validateKeybinds } from "./src/keybinds";
+import { ASHLEY_KEYBINDS, DEFAULT_KEYBINDS, actionForKey, parseKeybinds, validateKeybinds } from "./src/keybinds";
 import { FakeDocument } from "./test-dom";
 
 test("defaults include Shift hold and both rotation aliases", () => {
@@ -105,6 +105,16 @@ test("keybinds remain editable after a failed save and merge again after recover
     assign("Move left, key 2", "s");
     expect(bindings).toMatchObject({ left: ["arrowleft", "s"], right: ["f", ""] });
     expect(parseKeybinds(saved)).toEqual(bindings);
+
+    document.querySelector("#ashley-keybinds").dispatchEvent(new Event("click"));
+    validateKeybinds(bindings);
+    expect(bindings).toEqual(ASHLEY_KEYBINDS);
+    expect(parseKeybinds(saved)).toEqual(ASHLEY_KEYBINDS);
+    expect(actionForKey(bindings, "r")).toBe("rotate180");
+    expect(actionForKey(bindings, " ")).toBe("softDrop");
+    document.querySelector("#reset-keybinds").dispatchEvent(new Event("click"));
+    expect(bindings).toEqual(DEFAULT_KEYBINDS);
+    expect(parseKeybinds(saved)).toEqual(DEFAULT_KEYBINDS);
   } finally {
     globals.forEach((name, index) => {
       if (originals[index]) Object.defineProperty(globalThis, name, originals[index]!);
