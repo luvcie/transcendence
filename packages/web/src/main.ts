@@ -639,7 +639,8 @@ function backToResults(): void {
 function watchCompetitiveReplay(replay: Awaited<ReturnType<typeof requestCompetitiveReplay>>): void {
   stopPlayback();
   const audiblePlayback = withMatchReplaySounds(replay.playback, online?.session.playerId ?? replay.playback.state.roster[0], replaySoundOutput);
-  competitivePlayback = mountCompetitivePlayback(matchReplayHost, audiblePlayback, replay.summary, replay.appearance, skins.load);
+  competitivePlayback = mountCompetitivePlayback(matchReplayHost, audiblePlayback, replay.summary, replay.appearance, skins.load,
+    () => multiplayerSkins.mode === "local" ? skins.loaded : null);
   showView("matchReplay");
   status.textContent = `${replay.playback.state.roster.length} players`;
   status.hidden = false;
