@@ -7,7 +7,7 @@ test("defaults include Shift hold and both rotation aliases", () => {
   expect(actionForKey(DEFAULT_KEYBINDS, "Shift")).toBe("hold");
   expect(actionForKey(DEFAULT_KEYBINDS, "X")).toBe("clockwise");
   expect(actionForKey(DEFAULT_KEYBINDS, "ArrowUp")).toBe("clockwise");
-  expect(actionForKey(DEFAULT_KEYBINDS, "<")).toBe("rotate180");
+  expect(actionForKey(DEFAULT_KEYBINDS, "a")).toBe("rotate180");
 });
 
 test("restart defaults to R and can be rebound", () => {
@@ -90,8 +90,8 @@ test("keybinds remain editable after a failed save and merge again after recover
     expect(note.textContent).toContain("apply for this session");
 
     full = false;
-    assign("Move left, key 2", "a");
-    expect(parseKeybinds(saved)).toMatchObject({ left: ["arrowleft", "a"], restart: ["r", "shift"] });
+    assign("Move left, key 2", "s");
+    expect(parseKeybinds(saved)).toMatchObject({ left: ["arrowleft", "s"], restart: ["r", "shift"] });
 
     saved = JSON.stringify({ ...parseKeybinds(saved), right: ["d", ""] });
     assign("Move left, key 2", "q");
