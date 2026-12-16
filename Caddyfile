@@ -9,8 +9,10 @@
 }
 
 # HTTPS for the browser, plain HTTP to Bun inside the compose network (allowed by the subject).
-# For localhost or an IP address, Caddy signs the certificate with its own local authority.
 {$PUBLIC_HOST:localhost}:8443 {
+	# Always Caddy's own local authority, even for a DNS name: a public authority (ACME) would check
+	# the name on port 80 or 443, and only 8443 is published.
+	tls internal
 	# Also forwards WebSocket upgrades (wss:// outside, ws:// inside).
 	reverse_proxy app:3000
 }
