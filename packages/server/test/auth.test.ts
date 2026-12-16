@@ -35,24 +35,30 @@ function setup(production = false) {
 // "session=<token>; Max-Age=…; Path=/; …" → "session=<token>", what the browser sends back.
 const cookieOf = (response: Response) => response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
 const tokenOf = (cookie: string) => cookie.slice(cookie.indexOf("=") + 1);
+// The body of an answer our pages expect, checking its status first: { user } when it worked, { error } when
+// it was refused. Both are 2xx, so the browser logs no error, and only the body tells them apart.
+const answer = async (response: Response, status = 200) => {
+  expect(response.status).toBe(status);
+  return response.json();
+};
 
 describe("register", () => {
   test("creates the account, logs it in and never shows the password hash", async () => {
     const { db, request, me } = setup();
     const response = await request("POST", "/register", { body: paul });
-    expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(Object.keys(body).sort()).toEqual(["createdAt", "email", "id", "username"]);
-    expect(body).toMatchObject({ email: "Paul@42.fr", username: "paul_42" });
+    const { user, ...rest } = await answer(response, 201);
+    expect(rest).toEqual({});
+    expect(Object.keys(user).sort()).toEqual(["createdAt", "email", "id", "username"]);
+    expect(user).toMatchObject({ email: "Paul@42.fr", username: "paul_42" });
     // HttpOnly: no JavaScript can read it. SameSite=Lax: other sites' forms do not send it. No Secure in development.
     expect(response.headers.getSetCookie()).toEqual([expect.stringMatching(new RegExp(`^session=[A-Za-z0-9_-]{43}; Max-Age=${THIRTY_DAYS}; Path=/; HttpOnly; SameSite=Lax$`))]);
     const stored = db.select().from(users).get()!;
     expect(stored.passwordHash).toStartWith("$argon2id$v=19$m=19456,t=2,p=1$");
     expect(stored.passwordHash).not.toContain(paul.password);
-    expect(await me(cookieOf(response))).toEqual(body);
+    expect(await me(cookieOf(response))).toEqual(user);
   });
 
-  test("refuses an email or a username already taken, whatever the case", async () => {
+  test("refuses an email or a username already taken, whatever the case, as an answer", async () => {
     const { request, count } = setup();
     await request("POST", "/register", { body: paul });
     for (const [body, error] of [
@@ -60,8 +66,7 @@ describe("register", () => {
       [{ ...paul, email: "other@42.fr", username: "PAUL_42" }, "USERNAME_TAKEN"],
     ] as const) {
       const response = await request("POST", "/register", { body });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({ error });
+      expect(await answer(response)).toEqual({ error });
       expect(response.headers.getSetCookie()).toEqual([]);
     }
     expect(count(users)).toBe(1);
@@ -116,7 +121,7 @@ describe("register", () => {
     const { request, count, me } = setup();
     const before = cookieOf(await request("POST", "/register", { body: paul }));
     const taken = await request("POST", "/register", { body: { ...paul, username: "other" }, cookie: before });
-    expect(taken.status).toBe(409);
+    expect(await answer(taken)).toEqual({ error: "EMAIL_TAKEN" });
     expect(count(sessions)).toBe(1);
     expect(await me(before)).toMatchObject({ username: "paul_42" });
   });
@@ -127,8 +132,7 @@ describe("log in", () => {
     const { request, count, me } = setup();
     const registered = cookieOf(await request("POST", "/register", { body: paul }));
     const response = await request("POST", "/login", { body: { email: "paul@42.FR", password: paul.password } });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ username: "paul_42" });
+    expect(await answer(response)).toEqual({ user: expect.objectContaining({ username: "paul_42" }) });
     const cookie = cookieOf(response);
     expect(cookie).toStartWith("session=");
     expect(cookie).not.toBe(registered);
@@ -136,13 +140,12 @@ describe("log in", () => {
     expect(await me(cookie)).toMatchObject({ username: "paul_42" });
   });
 
-  test("gives the same answer for a wrong password and an unknown email", async () => {
+  test("gives the same answer for a wrong password and an unknown email, and no error status", async () => {
     const { request } = setup();
     await request("POST", "/register", { body: paul });
     for (const body of [{ email: paul.email, password: "wrong password" }, { email: "nobody@42.fr", password: paul.password }]) {
       const response = await request("POST", "/login", { body });
-      expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ error: "INVALID_CREDENTIALS" });
+      expect(await answer(response)).toEqual({ error: "INVALID_CREDENTIALS" });
       expect(response.headers.getSetCookie()).toEqual([]);
     }
   });
@@ -151,7 +154,7 @@ describe("log in", () => {
     const { request, count, me } = setup();
     const before = cookieOf(await request("POST", "/register", { body: paul }));
     const login = await request("POST", "/login", { body: { email: paul.email, password: paul.password }, cookie: before });
-    expect(login.status).toBe(200);
+    expect((await answer(login)).user).toMatchObject({ username: "paul_42" });
     expect(count(sessions)).toBe(1);
     expect(await me(before)).toBeNull();
   });
@@ -302,7 +305,7 @@ describe("cross-site requests", () => {
     const vite = await request("POST", "/register", { body: paul, origin: "http://localhost:5173" });
     expect(vite.status).toBe(201);
     const self = await request("POST", "/login", { body: { email: paul.email, password: paul.password }, origin: "http://localhost" });
-    expect(self.status).toBe(200);
+    expect((await answer(self)).user).toMatchObject({ username: "paul_42" });
     // A GET changes nothing; another site cannot read the answer anyway (no CORS headers).
     expect(await me(cookieOf(self), evil)).toMatchObject({ username: "paul_42" });
   });
@@ -317,43 +320,45 @@ describe("failed logins", () => {
     await request("POST", "/register", { body: { email: "ana@42.fr", username: "ana", password: paul.password } });
     // Any case of the email counts for the same account.
     for (const email of [paul.email, "PAUL@42.FR", "paul@42.fr", paul.email, paul.email]) {
-      expect((await request("POST", "/login", { body: { ...wrong, email } })).status).toBe(401);
+      expect((await answer(await request("POST", "/login", { body: { ...wrong, email } }))).error).toBe("INVALID_CREDENTIALS");
     }
     // A blocked attempt costs the server nothing: argon2 does not even run.
     const verify = spyOn(Bun.password, "verify");
     const blocked = await request("POST", "/login", { body: { email: paul.email, password: paul.password } });
     expect(verify).not.toHaveBeenCalled();
     verify.mockRestore();
-    expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ error: "TOO_MANY_ATTEMPTS" });
-    expect(Number(blocked.headers.get("retry-after"))).toBeWithin(899, 901);
+    const { retryAfter, ...rest } = await answer(blocked);
+    expect(rest).toEqual({ error: "TOO_MANY_ATTEMPTS" });
+    // The seconds to wait are in the body: a Retry-After header means nothing on a 200.
+    expect(retryAfter).toBeWithin(899, 901);
+    expect(blocked.headers.get("retry-after")).toBeNull();
     expect(blocked.headers.getSetCookie()).toEqual([]);
     // Other accounts are not affected.
-    expect((await request("POST", "/login", { body: { email: "ana@42.fr", password: paul.password } })).status).toBe(200);
+    expect((await answer(await request("POST", "/login", { body: { email: "ana@42.fr", password: paul.password } }))).user).toMatchObject({ username: "ana" });
   });
 
-  test("unknown emails are limited too, so a 429 reveals nothing", async () => {
+  test("unknown emails are limited too, so TOO_MANY_ATTEMPTS reveals nothing", async () => {
     const { request } = setup();
-    const statuses = [];
-    for (let i = 0; i < 6; i++) statuses.push((await request("POST", "/login", { body: { email: "nobody@42.fr", password: "guess" } })).status);
-    expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
+    const errors = [];
+    for (let i = 0; i < 6; i++) errors.push((await answer(await request("POST", "/login", { body: { email: "nobody@42.fr", password: "guess" } }))).error);
+    expect(errors).toEqual([...Array(5).fill("INVALID_CREDENTIALS"), "TOO_MANY_ATTEMPTS"]);
   });
 
   test("a successful login clears the count", async () => {
     const { request } = setup();
     await request("POST", "/register", { body: paul });
     for (let i = 0; i < 4; i++) await request("POST", "/login", { body: wrong });
-    expect((await request("POST", "/login", { body: { email: paul.email, password: paul.password } })).status).toBe(200);
-    for (let i = 0; i < 4; i++) expect((await request("POST", "/login", { body: wrong })).status).toBe(401);
+    expect((await answer(await request("POST", "/login", { body: { email: paul.email, password: paul.password } }))).user).toBeDefined();
+    for (let i = 0; i < 4; i++) expect((await answer(await request("POST", "/login", { body: wrong }))).error).toBe("INVALID_CREDENTIALS");
   });
 
   test("parallel guesses cannot slip past the limit", async () => {
     const { request } = setup();
     await request("POST", "/register", { body: paul });
     const responses = await Promise.all(Array.from({ length: 20 }, () => request("POST", "/login", { body: wrong })));
-    const statuses = responses.map(response => response.status);
-    expect(statuses.filter(status => status === 401)).toHaveLength(5);
-    expect(statuses.filter(status => status === 429)).toHaveLength(15);
+    const errors = await Promise.all(responses.map(async response => (await answer(response)).error));
+    expect(errors.filter(error => error === "INVALID_CREDENTIALS")).toHaveLength(5);
+    expect(errors.filter(error => error === "TOO_MANY_ATTEMPTS")).toHaveLength(15);
   });
 
   test("a login refused for lack of room (503) does not use up an attempt", async () => {
@@ -364,7 +369,7 @@ describe("failed logins", () => {
     const guesses = await Promise.all(Array.from({ length: 5 }, () => request("POST", "/login", { body: wrong })));
     expect(guesses.map(response => response.status)).toEqual([503, 503, 503, 503, 503]);
     await Promise.all(others);
-    expect((await request("POST", "/login", { body: { email: paul.email, password: paul.password } })).status).toBe(200);
+    expect((await answer(await request("POST", "/login", { body: { email: paul.email, password: paul.password } }))).user).toMatchObject({ username: "paul_42" });
   });
 });
 

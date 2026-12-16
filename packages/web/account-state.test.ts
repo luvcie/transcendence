@@ -48,7 +48,7 @@ describe("refresh", () => {
 
   test("drops an answer that was overtaken by a log in", async () => {
     let answerMe!: (response: Response) => void;
-    const { account } = setup(() => new Promise<Response>(resolve => { answerMe = resolve; }), () => json(200, paul));
+    const { account } = setup(() => new Promise<Response>(resolve => { answerMe = resolve; }), () => json(200, { user: paul }));
     const refreshing = account.refresh();
     expect(await account.login({ email: paul.email, password: "correct horse" })).toBeNull();
     // "A guest" was the answer before logging in: it must not undo the new session.
@@ -60,23 +60,24 @@ describe("refresh", () => {
 
 describe("log in and sign up", () => {
   test("a log in sends the body and signs the user in", async () => {
-    const { account, requests, seen } = setup(() => json(200, paul));
+    const { account, requests, seen } = setup(() => json(200, { user: paul }));
     expect(await account.login({ email: paul.email, password: "correct horse" })).toBeNull();
     expect(requests).toEqual([{ method: "POST", path: "/api/auth/login", body: { email: paul.email, password: "correct horse" } }]);
     expect(seen).toEqual([paul]);
   });
 
   test("a sign-up sends the body and signs the new user in", async () => {
-    const { account, requests } = setup(() => json(201, paul));
+    const { account, requests } = setup(() => json(201, { user: paul }));
     expect(await account.register({ email: paul.email, username: "paul", password: "correct horse" })).toBeNull();
     expect(requests[0]).toEqual({ method: "POST", path: "/api/auth/register", body: { email: paul.email, username: "paul", password: "correct horse" } });
     expect(account.user).toEqual(paul);
   });
 
-  test("turns each failure into a problem the dialog can explain, and keeps the user a guest", async () => {
+  test("turns each refusal and failure into a problem the dialog can explain, and keeps the user a guest", async () => {
     const { account, seen } = setup(
-      () => json(401, { error: "INVALID_CREDENTIALS" }),
-      () => json(429, { error: "TOO_MANY_ATTEMPTS" }, { "retry-after": "840" }),
+      // Refusals come as answers (200), so the browser logs no error; real failures as HTTP errors.
+      () => json(200, { error: "INVALID_CREDENTIALS" }),
+      () => json(200, { error: "TOO_MANY_ATTEMPTS", retryAfter: 840 }),
       () => json(503, { error: "SERVER_BUSY" }, { "retry-after": "1" }),
       offline,
       () => json(422, { error: "INVALID_BODY", field: "/password" }),
@@ -100,16 +101,12 @@ describe("log in and sign up", () => {
   });
 
   test("a taken email or username comes back as such", async () => {
-    const { account } = setup(() => json(409, { error: "EMAIL_TAKEN" }), () => json(409, { error: "USERNAME_TAKEN" }));
+    const { account } = setup(() => json(200, { error: "EMAIL_TAKEN" }), () => json(200, { error: "USERNAME_TAKEN" }));
     const body = { email: paul.email, username: "paul", password: "correct horse" };
     expect(await account.register(body)).toEqual({ code: "EMAIL_TAKEN" });
     expect(await account.register(body)).toEqual({ code: "USERNAME_TAKEN" });
   });
 
-  test("a 429 without Retry-After still gives a wait", async () => {
-    const { account } = setup(() => json(429, { error: "TOO_MANY_ATTEMPTS" }));
-    expect(await account.login({ email: paul.email, password: "x" })).toEqual({ code: "TOO_MANY_ATTEMPTS", retryAfter: 60 });
-  });
 });
 
 describe("log out", () => {

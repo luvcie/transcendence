@@ -5,7 +5,7 @@ const paul = { id: 1, email: "paul@42.fr", username: "paul", createdAt: 1_765_80
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; until?: Promise<void> } | "offline";
 
 // Every test fails on a page error or a console error. The browser itself logs one line for each HTTP error
-// answer and each failed request; under /api/auth those are the answers a test chose, like a wrong password's 401.
+// answer and each failed request; under /api/auth those are the failures a test chose, like a busy server's 503.
 const test = base.extend<{ consoleProblems: string[] }>({
   consoleProblems: [async ({ page }, use) => {
     const problems: string[] = [];
@@ -102,7 +102,7 @@ test("each broken rule shows next to its field, before any request", async ({ pa
 });
 
 test("signing up shows the new account, and logging out returns to Guest", async ({ page }) => {
-  const requests = await serveAuth(page, { register: [{ status: 201, body: paul }], logout: [{ status: 204 }] });
+  const requests = await serveAuth(page, { register: [{ status: 201, body: { user: paul } }], logout: [{ status: 204 }] });
   await page.goto("/");
   await openSignIn(page);
   await dialog(page).getByRole("button", { name: "Create an account" }).click();
@@ -131,12 +131,12 @@ test("signing up shows the new account, and logging out returns to Guest", async
 test("the server's answers become messages the player can act on", async ({ page }) => {
   await serveAuth(page, {
     login: [
-      { status: 401, body: { error: "INVALID_CREDENTIALS" } },
-      { status: 429, body: { error: "TOO_MANY_ATTEMPTS" }, headers: { "retry-after": "840" } },
+      { status: 200, body: { error: "INVALID_CREDENTIALS" } },
+      { status: 200, body: { error: "TOO_MANY_ATTEMPTS", retryAfter: 840 } },
       "offline",
       { status: 503, body: { error: "SERVER_BUSY" }, headers: { "retry-after": "1" } },
     ],
-    register: [{ status: 409, body: { error: "EMAIL_TAKEN" } }],
+    register: [{ status: 200, body: { error: "EMAIL_TAKEN" } }],
   });
   await page.goto("/");
   await openSignIn(page);
@@ -167,7 +167,7 @@ test("the server's answers become messages the player can act on", async ({ page
 test("the form keeps its mode until the server answers", async ({ page }) => {
   let answer!: () => void;
   const answered = new Promise<void>(resolve => { answer = resolve; });
-  await serveAuth(page, { login: [{ status: 401, body: { error: "INVALID_CREDENTIALS" }, until: answered }] });
+  await serveAuth(page, { login: [{ status: 200, body: { error: "INVALID_CREDENTIALS" }, until: answered }] });
   await page.goto("/");
   await openSignIn(page);
   await dialog(page).getByLabel("Email").fill("paul@42.fr");
