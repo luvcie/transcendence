@@ -19,7 +19,7 @@ export function problemMessage(problem: AccountProblem, mode: AccountMode): { fi
     case "INVALID_BODY":
       if (problem.field) return { field: problem.field, text: fieldMessage(problem.field, mode) };
       break;
-    // The same words for an unknown email and a wrong password, like the server's single 401.
+    // The same words for an unknown email and a wrong password, like the server's single answer.
     case "INVALID_CREDENTIALS": return { text: "Wrong email or password." };
     case "TOO_MANY_ATTEMPTS": {
       const minutes = Math.ceil(problem.retryAfter / 60);

@@ -4,16 +4,26 @@ const paul = { id: 1, email: "paul@42.fr", username: "paul", createdAt: 1_765_80
 // until: the reply waits for it, so a test can look at the page while its request is out.
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; until?: Promise<void> } | "offline";
 
-// Every test fails on a page error or a console error. The browser itself logs one line for each HTTP error
-// answer and each failed request; under /api/auth those are the answers a test chose, like a guest's 401 from /me.
+// Every test fails on a page error or a console error, as the subject requires of the real site. The browser
+// itself logs one line for each HTTP error answer and each failed request, so a 4xx from /api/auth fails too:
+// what the pages expect comes back as 2xx. The only lines let through are the real failures a test writes in
+// its replies, a busy server (503) or no network: serveAuth notes each one as it serves it, and each note
+// lets one matching line through, for that request's URL.
+type ChosenFailure = { url: string; line: RegExp };
+const chosenFailures = new WeakMap<Page, ChosenFailure[]>();
+const BUSY_LINE = /^Failed to load resource: the server responded with a status of 503\b/;
+const OFFLINE_LINE = /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/;
 const test = base.extend<{ consoleProblems: string[] }>({
   consoleProblems: [async ({ page }, use) => {
     const problems: string[] = [];
+    const chosen: ChosenFailure[] = [];
+    chosenFailures.set(page, chosen);
     page.on("pageerror", error => problems.push(error.message));
     page.on("console", message => {
       if (message.type() !== "error" && message.type() !== "warning") return;
-      if (message.text().startsWith("Failed to load resource") && message.location().url.includes("/api/auth/")) return;
-      problems.push(message.text());
+      const failure = chosen.findIndex(({ url, line }) => url === message.location().url && line.test(message.text()));
+      if (failure >= 0) chosen.splice(failure, 1);
+      else problems.push(message.text());
     });
     await use(problems);
     expect(problems).toEqual([]);
@@ -29,8 +39,12 @@ async function serveAuth(page: Page, replies: Partial<Record<"me" | "login" | "r
     const path = new URL(request.url()).pathname.slice("/api/auth/".length);
     requests.push({ method: request.method(), path, body: request.postData() ? request.postDataJSON() : undefined });
     const queue = replies[path as keyof typeof replies];
-    const reply = queue?.length ? queue.shift()! : path === "me" ? { status: 401, body: { error: "NOT_AUTHENTICATED" } } : undefined;
+    const fromTest = queue?.length ? queue.shift() : undefined;
+    const reply = fromTest ?? (path === "me" ? { status: 200, body: { user: null } } : undefined);
     if (!reply) return route.fulfill({ status: 599, body: `unexpected request to ${path}` });
+    // Only a failure the test wrote is noted: a default reply that breaks must still fail the test.
+    const line = fromTest === "offline" ? OFFLINE_LINE : fromTest?.status === 503 ? BUSY_LINE : undefined;
+    if (line) chosenFailures.get(page)?.push({ url: request.url(), line });
     if (reply === "offline") return route.abort("internetdisconnected");
     await reply.until;
     return route.fulfill({ status: reply.status, json: reply.body, headers: reply.headers });
@@ -102,7 +116,7 @@ test("each broken rule shows next to its field, before any request", async ({ pa
 });
 
 test("signing up shows the new account, and logging out returns to Guest", async ({ page }) => {
-  const requests = await serveAuth(page, { register: [{ status: 201, body: paul }], logout: [{ status: 204 }] });
+  const requests = await serveAuth(page, { register: [{ status: 201, body: { user: paul } }], logout: [{ status: 204 }] });
   await page.goto("/");
   await openSignIn(page);
   await dialog(page).getByRole("button", { name: "Create an account" }).click();
@@ -131,12 +145,12 @@ test("signing up shows the new account, and logging out returns to Guest", async
 test("the server's answers become messages the player can act on", async ({ page }) => {
   await serveAuth(page, {
     login: [
-      { status: 401, body: { error: "INVALID_CREDENTIALS" } },
-      { status: 429, body: { error: "TOO_MANY_ATTEMPTS" }, headers: { "retry-after": "840" } },
+      { status: 200, body: { error: "INVALID_CREDENTIALS" } },
+      { status: 200, body: { error: "TOO_MANY_ATTEMPTS", retryAfter: 840 } },
       "offline",
       { status: 503, body: { error: "SERVER_BUSY" }, headers: { "retry-after": "1" } },
     ],
-    register: [{ status: 409, body: { error: "EMAIL_TAKEN" } }],
+    register: [{ status: 200, body: { error: "EMAIL_TAKEN" } }],
   });
   await page.goto("/");
   await openSignIn(page);
@@ -167,7 +181,7 @@ test("the server's answers become messages the player can act on", async ({ page
 test("the form keeps its mode until the server answers", async ({ page }) => {
   let answer!: () => void;
   const answered = new Promise<void>(resolve => { answer = resolve; });
-  await serveAuth(page, { login: [{ status: 401, body: { error: "INVALID_CREDENTIALS" }, until: answered }] });
+  await serveAuth(page, { login: [{ status: 200, body: { error: "INVALID_CREDENTIALS" }, until: answered }] });
   await page.goto("/");
   await openSignIn(page);
   await dialog(page).getByLabel("Email").fill("paul@42.fr");
@@ -184,7 +198,7 @@ test("the form keeps its mode until the server answers", async ({ page }) => {
 });
 
 test("a saved session shows on load, and a log out that cannot reach the server keeps it", async ({ page }) => {
-  await serveAuth(page, { me: [{ status: 200, body: paul }], logout: ["offline"] });
+  await serveAuth(page, { me: [{ status: 200, body: { user: paul } }], logout: ["offline"] });
   await page.goto("/");
   await expect(menuButton(page)).toHaveText("paul");
   await menuButton(page).click();

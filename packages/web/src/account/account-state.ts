@@ -16,24 +16,26 @@ interface Failure {
   response?: Response;
 }
 
+// What the server refused, said in a 2xx answer so the browser logs no error: a wrong password,
+// a taken email or username, too many attempts (with the seconds to wait).
+type Refusal =
+  | { error: "INVALID_CREDENTIALS" | "EMAIL_TAKEN" | "USERNAME_TAKEN" }
+  | { error: "TOO_MANY_ATTEMPTS"; retryAfter: number };
+
+const refusal = (answer: Refusal): AccountProblem =>
+  answer.error === "TOO_MANY_ATTEMPTS" ? { code: answer.error, retryAfter: answer.retryAfter } : { code: answer.error };
+
 const FIELDS: readonly string[] = ["email", "username", "password"];
 
+// A request that failed: the server could not be reached, or answered with an HTTP error.
 function problem({ error, response }: Failure): AccountProblem {
   // Eden turns a failed fetch (no network, server down) into a 503 of its own, without a response.
   // Our server's 503 SERVER_BUSY has one.
   if (!response) return { code: "OFFLINE" };
   const body = typeof error.value === "object" && error.value !== null ? error.value as { error?: unknown; field?: unknown } : {};
   switch (body.error) {
-    case "INVALID_CREDENTIALS":
-    case "EMAIL_TAKEN":
-    case "USERNAME_TAKEN":
     case "SERVER_BUSY":
       return { code: body.error };
-    case "TOO_MANY_ATTEMPTS": {
-      // Seconds until the email may try again. The server always sends it; a minute if a proxy dropped it.
-      const seconds = Number(response.headers.get("retry-after"));
-      return { code: "TOO_MANY_ATTEMPTS", retryAfter: Number.isFinite(seconds) && seconds > 0 ? seconds : 60 };
-    }
     case "INVALID_BODY": {
       // The server names the field as a path ("/password"). The form checks first, so this is rare.
       const field = typeof body.field === "string" ? body.field.slice(1) : "";
@@ -60,28 +62,29 @@ export class AccountState {
     return () => { this.listeners.delete(listener); };
   }
 
-  // On startup: is the browser's cookie still a session? Only a clear answer changes anything,
-  // so a failed request does not sign anyone out.
+  // On startup: is the browser's cookie still a session? Only an answer changes anything (the user, or
+  // null for a guest), so a failed request does not sign anyone out.
   async refresh(): Promise<void> {
     const seen = this.version;
     const result = await this.api.me.get();
     // Someone logged in or out while we waited: their answer is newer than this one.
     if (seen !== this.version) return;
-    if (result.data) this.set(result.data);
-    else if (result.status === 401) this.set(null);
+    if (result.data) this.set(result.data.user);
   }
 
   async login(body: LoginBody): Promise<AccountProblem | null> {
     const result = await this.api.login.post(body);
     if (!result.data) return problem(result as Failure);
-    this.set(result.data);
+    if ("error" in result.data) return refusal(result.data);
+    this.set(result.data.user);
     return null;
   }
 
   async register(body: RegisterBody): Promise<AccountProblem | null> {
     const result = await this.api.register.post(body);
     if (!result.data) return problem(result as Failure);
-    this.set(result.data);
+    if ("error" in result.data) return refusal(result.data);
+    this.set(result.data.user);
     return null;
   }
 

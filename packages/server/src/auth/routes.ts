@@ -10,8 +10,16 @@ import { createSession, deleteSession, findSessionUser, SESSION_MAX_AGE, sweepEx
 // would let a few simultaneous logins take hundreds of MB on our 512 MB machine.
 const HASHING = { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 } as const;
 
+// The browser logs every 4xx answer as an error in the console, which the subject requires to stay clean.
+// So what our pages expect (a guest, a wrong password, a taken email, too many attempts) is answered with
+// 2xx, and the body says it: { user } or { error: "CODE" }. HTTP errors are left for what our pages never
+// send: an invalid body, another site's request, a busy server, our own bugs.
 // Error bodies: { error: "CODE" }. Declared per route so Eden tells the front which codes each one can return.
 const failure = <T extends string>(code: T) => t.Object({ error: t.Literal(code) }, { additionalProperties: false });
+const SignedInSchema = t.Object({ user: PublicUserSchema }, { additionalProperties: false });
+const SessionUserSchema = t.Object({ user: t.Union([PublicUserSchema, t.Null()]) }, { additionalProperties: false });
+// Seconds until the email may try again, in the body: a Retry-After header means nothing on a 200.
+const TooManyAttemptsSchema = t.Object({ error: t.Literal("TOO_MANY_ATTEMPTS"), retryAfter: t.Integer({ minimum: 1 }) }, { additionalProperties: false });
 
 const toPublic = (user: User): PublicUser => ({ id: user.id, email: user.email, username: user.username, createdAt: user.createdAt.getTime() });
 
@@ -75,38 +83,38 @@ export function auth({ db, production = false, origins = new Set() }: AuthOption
       } catch (error) {
         // The UNIQUE indexes decide, not a SELECT beforehand: two simultaneous sign-ups cannot both win.
         if (!(error instanceof Error) || (error as { code?: string }).code !== "SQLITE_CONSTRAINT_UNIQUE") throw error;
-        return status(409, { error: error.message.includes("users.email") ? "EMAIL_TAKEN" : "USERNAME_TAKEN" });
+        return { error: error.message.includes("users.email") ? "EMAIL_TAKEN" as const : "USERNAME_TAKEN" as const };
       }
       cookie[name].set({ ...attributes, value: created.token, maxAge: SESSION_MAX_AGE });
-      return status(201, toPublic(created.user));
-    }, { body: RegisterBodySchema, response: { 201: PublicUserSchema, 409: t.Union([failure("EMAIL_TAKEN"), failure("USERNAME_TAKEN")]) } })
-    .post("/login", ({ body, cookie, set, status }) => hashing.run(async () => {
+      return status(201, { user: toPublic(created.user) });
+    }, { body: RegisterBodySchema, response: { 200: t.Union([failure("EMAIL_TAKEN"), failure("USERNAME_TAKEN")]), 201: SignedInSchema } })
+    .post("/login", ({ body, cookie }) => hashing.run(async () => {
       // Counted inside the gate: a request refused with 503 tried nothing, so it does not use up an attempt.
-      // First thing in it, and for unknown emails too: a 429 must not reveal which emails have an account.
+      // First thing in it, and for unknown emails too: TOO_MANY_ATTEMPTS must not reveal which emails have an account.
       const wait = limiter.take(body.email);
-      if (wait > 0) {
-        set.headers["retry-after"] = String(Math.ceil(wait / 1000));
-        return status(429, { error: "TOO_MANY_ATTEMPTS" });
-      }
+      if (wait > 0) return { error: "TOO_MANY_ATTEMPTS" as const, retryAfter: Math.ceil(wait / 1000) };
       const user = db.select().from(users).where(eq(users.email, body.email)).get();
       // The same work whether the account exists or not. Accounts made with 42 (M6) have no password and fail too.
       const valid = await Bun.password.verify(body.password, user?.passwordHash ?? await decoy);
-      if (!user?.passwordHash || !valid) return status(401, { error: "INVALID_CREDENTIALS" });
+      if (!user?.passwordHash || !valid) return { error: "INVALID_CREDENTIALS" as const };
       limiter.clear(body.email);
       // Always a new token, never the one the browser already had (session fixation), whose session ends here.
       deleteSession(db, cookie[name].value);
       cookie[name].set({ ...attributes, value: createSession(db, user.id), maxAge: SESSION_MAX_AGE });
-      return toPublic(user);
-    }), { body: LoginBodySchema, response: { 200: PublicUserSchema, 401: failure("INVALID_CREDENTIALS"), 429: failure("TOO_MANY_ATTEMPTS") } })
+      return { user: toPublic(user) };
+    }), { body: LoginBodySchema, response: { 200: t.Union([SignedInSchema, failure("INVALID_CREDENTIALS"), TooManyAttemptsSchema]) } })
     .post("/logout", ({ cookie, status }) => {
       deleteSession(db, cookie[name].value);
       // Same attributes as when it was set: the browser ignores an expired __Host- cookie without Secure.
       cookie[name].set({ ...attributes, value: "", maxAge: 0 });
       return status(204);
     })
-    .get("/me", ({ cookie, status }) => {
+    // Every page asks this on startup, so a guest is an answer (user: null), not an error.
+    // A wrapper and not a bare null: Elysia sends null as an empty body, which Eden reads as "".
+    .get("/me", ({ cookie, set }) => {
+      // It depends on who asks and changes with every log in or out: no cache may keep it.
+      set.headers["cache-control"] = "no-store";
       const user = findSessionUser(db, cookie[name].value);
-      if (!user) return status(401, { error: "NOT_AUTHENTICATED" });
-      return toPublic(user);
-    }, { response: { 200: PublicUserSchema, 401: failure("NOT_AUTHENTICATED") } });
+      return { user: user ? toPublic(user) : null };
+    }, { response: { 200: SessionUserSchema } });
 }

@@ -177,7 +177,13 @@ skin and resolution subscriptions on disposal.
 `AccountState` holds the signed-in player and calls `/api/auth` through Eden. The
 login session is the HttpOnly cookie, which the browser sends: the page never sees
 the token. The account menu and dialog subscribe to it. The page asks `/me` on
-startup, and a failed request keeps the player it already shows. The dialog checks
+startup, and a failed request keeps the player it already shows.
+What the pages expect comes back as a 2xx answer, not an HTTP error, because
+Chrome logs every 4xx in the console, which must stay empty: `/me` answers
+`{ user }`, with `null` for a guest, and a wrong password, a taken email or
+username, or too many attempts answer `{ error }` (`retryAfter` in seconds for the
+last one). HTTP errors are left for what the pages never send: an invalid body,
+another site's request, a busy server or a server bug. The dialog checks
 each field with the server's own schemas before it sends anything. It shows the
 server's answer next to the field it concerns, or above the buttons. The account
 dialog is a native `<dialog>` that holds the game like Settings.
