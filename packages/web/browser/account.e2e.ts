@@ -4,15 +4,18 @@ const paul = { id: 1, email: "paul@42.fr", username: "paul", createdAt: 1_765_80
 // until: the reply waits for it, so a test can look at the page while its request is out.
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; until?: Promise<void> } | "offline";
 
-// Every test fails on a page error or a console error. The browser itself logs one line for each HTTP error
-// answer and each failed request; under /api/auth those are the failures a test chose, like a busy server's 503.
+// Every test fails on a page error or a console error, as the subject requires of the real site. The browser
+// itself logs one line for each HTTP error answer and each failed request, so a 4xx from /api/auth fails too:
+// what the pages expect comes back as 2xx. The only lines let through are the real failures some tests choose:
+// a busy server (503) and no network.
+const CHOSEN_FAILURES = [/^Failed to load resource: the server responded with a status of 503\b/, /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/];
 const test = base.extend<{ consoleProblems: string[] }>({
   consoleProblems: [async ({ page }, use) => {
     const problems: string[] = [];
     page.on("pageerror", error => problems.push(error.message));
     page.on("console", message => {
       if (message.type() !== "error" && message.type() !== "warning") return;
-      if (message.text().startsWith("Failed to load resource") && message.location().url.includes("/api/auth/")) return;
+      if (message.location().url.includes("/api/auth/") && CHOSEN_FAILURES.some(failure => failure.test(message.text()))) return;
       problems.push(message.text());
     });
     await use(problems);

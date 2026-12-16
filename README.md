@@ -117,7 +117,8 @@ bun run test:browser
 The browser suite builds the web app and starts Vite preview on
 `127.0.0.1:4173`. It runs separately from the package tests and needs no API
 server: the account tests answer `/api/auth` themselves with Playwright's
-`page.route`. Linux hosts may also need the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies).
+`page.route`. They fail on any error or warning in the browser console, HTTP
+error answers included, except the server failures a test chooses. Linux hosts may also need the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies).
 To use an installed Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path
 when running `bun run test:browser`.
 
