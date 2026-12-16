@@ -86,10 +86,11 @@ Audio settings. It also adds a shared UI foundation and browser tests. The game
 engine remains independent of the UI framework, and gameplay still uses Canvas.
 
 You can create an account and sign in from the header's menu. Profiles, friends
-and persistent statistics are planned. The plan in
-PR #5 proposes SQLite with Drizzle for storage and Caddy for HTTPS in Docker
-Compose. None is needed to run the current app. See the PR's project plan and
-the [architecture notes](ARCHITECTURE.md) for the decisions and open questions.
+and persistent statistics are planned. Accounts are stored in SQLite through
+Drizzle, and `docker compose up --build` serves the app over HTTPS behind Caddy
+(see [Running with Docker](../README.md#running-with-docker)). See the PR #5
+project plan and the [architecture notes](ARCHITECTURE.md) for the decisions and
+open questions.
 
 ## How a game runs
 
