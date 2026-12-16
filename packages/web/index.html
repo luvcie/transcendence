@@ -322,7 +322,13 @@
       }
 
       .app-header .brand { border: 0; background: transparent; padding-left: 0; }
-      .app-header .brand:hover { color: #22d3ee; }
+      .app-header .brand img { display: block; height: 32px; width: auto; }
+      @media (max-width: 480px) { .app-header .brand img { height: 28px; } }
+      .app-header .brand:hover img { opacity: 0.75; }
+      .site-footer { display: flex; justify-content: center; gap: 20px; padding: 14px 24px; font-size: 12px; }
+      main:is([data-view=solo], .match-active, :has(#emoji-view.playing:not([hidden]))) ~ .site-footer { display: none; }
+      .site-footer a { color: var(--ui-muted, #aaa); }
+      .site-footer a:hover, .site-footer a:focus-visible { color: var(--ui-text, #eee); }
       #home-title:focus, #emoji-title:focus, #minolens-title:focus, #sprint-result-title:focus { outline: none; }
       main[data-view=solo] .game-footer { margin-top: 8px; }
       main[data-view=solo] .game-footer :is(.game-stats, .game-feedback),
@@ -1164,7 +1170,7 @@
   <body>
     <main data-view="home">
       <header class="app-header">
-        <button id="home-button" class="brand" aria-label="42tris home">42tris</button>
+        <button id="home-button" class="brand" aria-label="42tris home" title="42tris is an independent student project. It is not affiliated with, endorsed by, or sponsored by the 42 school, the 42 network, or 42 Paris. The number 42 in &quot;42tris&quot; is just the number 42 which is also the answer to the ultimate question of life, the universe, and everything, and is not an official 42 School product."><img src="/logo.webp" alt="" width="3252" height="1328" /></button>
         <nav aria-label="Game modes">
           <button id="solo-button" aria-current="page">Singleplayer</button>
           <button id="online-button" aria-current="false">Multiplayer</button>
@@ -1397,6 +1403,10 @@
         </div>
       </footer>
     </main>
+    <footer class="site-footer" aria-label="Legal information">
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="/terms.html">Terms of Service</a>
+    </footer>
     <div id="exit-hold" role="status" hidden><span>HOLD TO EXIT</span></div>
     <dialog id="abandon-dialog" aria-labelledby="abandon-title" aria-describedby="abandon-description">
       <h1 id="abandon-title">Leave this game?</h1><p id="abandon-description"></p>

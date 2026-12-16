@@ -350,3 +350,6 @@ en.subject.pdf
 *.db
 *.db-wal
 *.db-shm
+
+# local orchestrator state
+.orchestrator/
