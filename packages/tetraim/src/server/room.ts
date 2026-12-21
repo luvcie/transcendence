@@ -5,7 +5,7 @@ import { ArenaPhysics, loadRapier } from "../physics";
 import { decodeInput, Msg } from "../protocol";
 import { Match, type MatchPeer } from "./match";
 
-export interface JoinOptions { name?: string; private?: boolean }
+export interface JoinOptions { name?: string; private?: boolean; handling?: unknown }
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_CATCH_UP_TICKS = 5;
@@ -47,7 +47,7 @@ export class TetraimRoom extends Room {
   }
 
   override onJoin(client: Client, options: JoinOptions = {}) {
-    this.match.join(client.sessionId, peerOf(client), options.name);
+    this.match.join(client.sessionId, peerOf(client), options.name, options.handling);
   }
 
   override onDrop(client: Client) {

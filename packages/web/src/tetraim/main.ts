@@ -3,6 +3,9 @@ import "./tetraim.css";
 import { ArenaPhysics, cleanName, EndReason, FRAG_LIMIT, loadRapier, type Phase } from "@42tris/tetraim";
 import { ACTIONS, DEFAULT_BINDINGS, keyName, keysLabel, normalizeBindings, rebind, type Action, type Bindings } from "./bindings";
 import type { JoinMode } from "./net";
+import { DEFAULT_HANDLING, type Handling } from "@42tris/core";
+import { HANDLING_STORAGE_KEY, parseHandling } from "../handling-storage";
+import type { SkinState } from "../skin-state";
 
 /**
  * Tetraim page bootstrap. The lobby is plain DOM and loads instantly; Babylon,
@@ -100,6 +103,25 @@ function renderBindings() {
   tetrisHint.textContent = tetrisHintText(settings.bindings);
 }
 
+let skinState: Promise<SkinState> | undefined;
+/**
+ * The skin chosen on the site's settings page, loaded once per page. Tiles use
+ * Classic colours until it has loaded; the board redraws when it has.
+ */
+function siteSkins(): Promise<SkinState> {
+  return skinState ??= import("../skin-state").then(({ SkinState }) => {
+    const skins = new SkinState(() => localStorage);
+    void skins.select(skins.preferences.active, false);
+    return skins;
+  });
+}
+
+/** The site's saved handling (settings page), or the defaults if none or unreadable. */
+function siteHandling(): Handling {
+  try { return parseHandling(localStorage.getItem(HANDLING_STORAGE_KEY)); }
+  catch { return { ...DEFAULT_HANDLING }; }
+}
+
 function tetrisHintText(b: Bindings): string {
   const first = (a: Action) => (b[a][0] ? keyName(b[a][0]) : "?");
   return `${first("pieceLeft")} ${first("pieceRight")} ${first("rotate")} ${first("softDrop")} + ${first("hardDrop")}, or hold right click (${first("tetrisMode")} to stay in tetris mode)`;
@@ -166,9 +188,9 @@ async function startSession(mode: JoinMode) {
     busy = false;
   };
   try {
-    const [{ TetraimRenderer }, { ArenaInput }, { ArenaHud }, { ArenaAudio }, { ArenaGame }, { TetrisPanel }, net, rapier, guns] = await Promise.all([
+    const [{ TetraimRenderer }, { ArenaInput }, { ArenaHud }, { ArenaAudio }, { ArenaGame }, { TetrisPanel }, net, rapier, guns, skins] = await Promise.all([
       import("./render"), import("./input"), import("./hud"), import("./audio"), import("./game"), import("./tetris-panel"),
-      import("./net"), loadRapier(), import("./gun-models").then(m => m.loadGuns()),
+      import("./net"), loadRapier(), import("./gun-models").then(m => m.loadGuns()), siteSkins(),
     ]);
     const physics = new ArenaPhysics(rapier);
     cleanup.push(() => physics.free());
@@ -182,7 +204,8 @@ async function startSession(mode: JoinMode) {
     cleanup.push(() => input.dispose());
     const hud = new ArenaHud(arena);
     cleanup.push(() => { arena.querySelector("[data-feed]")!.replaceChildren(); });
-    const tetrisPanel = new TetrisPanel(arena.querySelector<HTMLElement>("[data-tetris]")!);
+    const tetrisPanel = new TetrisPanel(arena.querySelector<HTMLElement>("[data-tetris]")!, () => skins.loaded);
+    cleanup.push(skins.subscribeLoaded(() => tetrisPanel.invalidate()));
     const audio = new ArenaAudio();
     cleanup.push(() => audio.dispose());
     let phase: Phase = "waiting";
@@ -231,7 +254,8 @@ async function startSession(mode: JoinMode) {
     applySettings();
     input.onLockChange = showOverlay;
 
-    const connection = await net.ArenaConnection.open(net.tetraimEndpoint(location), mode, settings.name, game);
+    // The tetris board plays with the handling set on the site's settings page.
+    const connection = await net.ArenaConnection.open(net.tetraimEndpoint(location), mode, settings.name, game, siteHandling());
     if (ended) { await connection.leave(); return; }
     cleanup.push(() => connection.leave());
     game.attach(connection);

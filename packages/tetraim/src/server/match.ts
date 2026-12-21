@@ -14,7 +14,8 @@ import {
 } from "../protocol";
 import { VIEW_TICK_SCALE, quantYaw } from "../quant";
 import { equip, eyeOf, shotDirections, spawnState, stepPlayer, tracePellet, type InputCmd, type PlayerState, type ShotTarget } from "../sim";
-import { TetrisRunner } from "../tetris";
+import { cleanHandling, TetrisRunner } from "../tetris";
+import type { Handling } from "@42tris/core";
 import { WEAPONS } from "../weapons";
 
 /** Where a match sends a player's messages; a Colyseus client in production. */
@@ -26,6 +27,8 @@ export interface MatchPlayer {
   readonly id: number;
   peer: MatchPeer;
   readonly name: string;
+  /** The player's tetris handling from the site's settings; their board uses it. */
+  readonly handling: Handling;
   readonly state: PlayerState;
   readonly hitbox: Hitbox;
   yaw: number;
@@ -91,12 +94,12 @@ export class Match {
     for (const p of this.players.values()) if (p !== except) p.peer.send(type, bytes);
   }
 
-  join(key: string, peer: MatchPeer, name: unknown): MatchPlayer {
+  join(key: string, peer: MatchPeer, name: unknown, handling?: unknown): MatchPlayer {
     const taken = new Set([...this.players.values()].map(p => p.id));
     const id = taken.has(0) ? 1 : 0;
     const spawn = SPAWNS[id]!;
     const player: MatchPlayer = {
-      id, peer, name: cleanName(name),
+      id, peer, name: cleanName(name), handling: cleanHandling(handling),
       state: spawnState(spawn), hitbox: this.physics.createHitbox(),
       yaw: quantYaw(spawn.yaw), pitch: 0, alive: true, hp: MAX_HP, score: 0, respawnTick: 0,
       protectedUntil: 0, queue: [], tokens: 2, ack: 0, lastQueued: 0, wantsRematch: false,
@@ -302,7 +305,7 @@ export class Match {
     // Both boards deal the same pieces.
     const seed = (Math.random() * 0x100000000) >>> 0;
     for (const p of this.players.values()) {
-      p.tetris = TetrisRunner.create(seed, p.lastQueued);
+      p.tetris = TetrisRunner.create(seed, p.lastQueued, p.handling);
       this.syncTetris(p);
     }
   }
