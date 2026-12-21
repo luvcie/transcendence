@@ -9,11 +9,33 @@ function randomKeys(seed: number) {
     s = (Math.imul(s, 1103515245) + 12345) >>> 0;
     const r = s / 2 ** 32;
     return (r < 0.3 ? TetrisKey.Left : r < 0.5 ? TetrisKey.Right : 0)
-      | (r * 7 % 1 < 0.05 ? TetrisKey.Rotate : 0) | (r * 13 % 1 < 0.2 ? TetrisKey.SoftDrop : 0) | (r * 29 % 1 < 0.03 ? TetrisKey.Drop : 0);
+      | (r * 7 % 1 < 0.05 ? TetrisKey.Rotate : 0) | (r * 13 % 1 < 0.2 ? TetrisKey.SoftDrop : 0) | (r * 29 % 1 < 0.03 ? TetrisKey.Drop : 0)
+      | (r * 31 % 1 < 0.04 ? TetrisKey.RotateCcw : 0) | (r * 37 % 1 < 0.03 ? TetrisKey.Rotate180 : 0) | (r * 41 % 1 < 0.02 ? TetrisKey.Hold : 0);
   };
 }
 
 describe("tetris board", () => {
+  test("rotates both ways, turns 180 and holds", () => {
+    const r = TetrisRunner.create(77, 0);
+    const g = r.game;
+    let seq = 1;
+    const press = (keys: number) => { r.step(seq++, keys); r.step(seq++, 0); };
+    press(TetrisKey.RotateCcw);
+    expect(g.rot).toBe(3);
+    press(TetrisKey.Rotate180);
+    expect(g.rot).toBe(1);
+    press(TetrisKey.Rotate);
+    expect(g.rot).toBe(2);
+    const first = g.piece, next = g.previews[0] as typeof first;
+    press(TetrisKey.Hold);
+    expect(g.held).toBe(first);
+    expect(g.piece).toBe(next);
+    // Once per piece: a second hold does nothing until the next piece.
+    press(TetrisKey.Hold);
+    expect(g.held).toBe(first);
+    expect(g.piece).toBe(next);
+  });
+
   test("is deterministic, and a synced copy continues identically", () => {
     const a = TetrisRunner.create(1234, 100);
     const keys = randomKeys(9);

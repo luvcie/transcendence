@@ -162,7 +162,8 @@ describe("protocol", () => {
     expect(decodeInput(encodeInput(cmd))).toEqual(cmd);
     expect(decodeInput(new Uint8Array([1, 2, 3]))).toBeNull();
     expect(decodeInput(encodeInput({ ...cmd, buttons: 999 }))).toBeNull();
-    expect(decodeInput(encodeInput({ ...cmd, tetris: 32 }))).toBeNull();
+    expect(decodeInput(encodeInput({ ...cmd, tetris: 255 }))?.tetris).toBe(255);
+    expect(decodeInput(encodeInput({ ...cmd, tetris: 256 }))).toBeNull();
   });
 
   test("drops round trip, and bad ones are rejected", () => {

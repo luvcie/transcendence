@@ -1,5 +1,5 @@
 import { canPlace, GARBAGE, MINOS, ROWS, SPAWN_Y, type PieceId } from "@42tris/core";
-import { LINES_PER_UPGRADE, type TetrisRunner } from "@42tris/tetraim";
+import { LINES_PER_UPGRADE, TETRIS_PREVIEWS, type TetrisRunner } from "@42tris/tetraim";
 
 /** The site's piece colours, indexed by piece id (see tile-renderer.ts). */
 const COLORS = ["", "#ef4444", "#f97316", "#eab308", "#22c55e", "#22d3ee", "#3b82f6", "#a855f7", "#6b7280"];
@@ -38,7 +38,7 @@ export class TetrisPanel {
   update(runner: TetrisRunner | null, active: boolean) {
     this.root.toggleAttribute("data-active", active && !!runner);
     const g = runner?.game;
-    const signature = g ? `${g.piece}:${g.rot}:${g.x}:${g.y}:${g.dealt}:${g.topOut}:${runner!.lines}:${runner!.progress}` : "none";
+    const signature = g ? `${g.piece}:${g.rot}:${g.x}:${g.y}:${g.dealt}:${g.topOut}:${g.held}:${g.holdUsed}:${runner!.lines}:${runner!.progress}` : "none";
     if (signature === this.signature) return;
     this.signature = signature;
     const ctx = this.ctx;
@@ -79,6 +79,20 @@ export class TetrisPanel {
       for (let j = 0; j < 8; j += 2) {
         ctx.fillRect(left + minos[j]! * PREVIEW_CELL, 18 + i * 3 * PREVIEW_CELL + minos[j + 1]! * PREVIEW_CELL, PREVIEW_CELL - 1, PREVIEW_CELL - 1);
       }
+    }
+
+    // The held piece, under the previews; dimmed once used until the next piece.
+    const holdTop = 18 + TETRIS_PREVIEWS * 3 * PREVIEW_CELL + 12;
+    ctx.fillStyle = "rgb(255 255 255 / 0.55)";
+    ctx.fillText("HOLD", left, holdTop);
+    if (g.held !== null) {
+      const minos = MINOS[g.held]![0]!;
+      ctx.globalAlpha = g.holdUsed ? 0.35 : 1;
+      ctx.fillStyle = COLORS[g.held]!;
+      for (let j = 0; j < 8; j += 2) {
+        ctx.fillRect(left + minos[j]! * PREVIEW_CELL, holdTop + 8 + minos[j + 1]! * PREVIEW_CELL, PREVIEW_CELL - 1, PREVIEW_CELL - 1);
+      }
+      ctx.globalAlpha = 1;
     }
 
     const toNext = LINES_PER_UPGRADE - runner.progress;

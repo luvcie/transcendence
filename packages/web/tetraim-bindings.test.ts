@@ -13,6 +13,20 @@ describe("tetraim key bindings", () => {
     expect(m.piecePress.ControlLeft).toBe(TetrisKey.Drop);
   });
 
+  test("counterclockwise, 180 and hold start unassigned and work once bound", () => {
+    for (const action of ["rotateCcw", "rotate180", "hold"] as const) {
+      expect(DEFAULT_BINDINGS[action]).toEqual([]);
+      expect(keysLabel(DEFAULT_BINDINGS, action)).toBe("—");
+    }
+    const b = rebind(rebind(rebind(DEFAULT_BINDINGS, "rotateCcw", "KeyZ"), "rotate180", "KeyX"), "hold", "KeyC");
+    const m = keyMaps(b);
+    expect(m.piecePress.KeyZ).toBe(TetrisKey.RotateCcw);
+    expect(m.piecePress.KeyX).toBe(TetrisKey.Rotate180);
+    expect(m.piecePress.KeyC).toBe(TetrisKey.Hold);
+    // Bindings saved before these existed load with them unassigned.
+    expect(normalizeBindings({ jump: ["KeyF"] }).hold).toEqual([]);
+  });
+
   test("rebinding a key takes it from whatever had it, and right click follows the move keys", () => {
     const b = rebind(DEFAULT_BINDINGS, "forward", "KeyI");
     expect(b.forward).toEqual(["KeyI"]);

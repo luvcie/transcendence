@@ -6,8 +6,8 @@ import { Gun, GUN_FOR_PIECE } from "./weapons";
  * Tetris keys carried by every input. Left, Right and SoftDrop are held keys;
  * Rotate and Drop (hard drop) mean "pressed since the previous input".
  */
-export const TetrisKey = { Left: 1, Right: 2, Rotate: 4, SoftDrop: 8, Drop: 16 } as const;
-export const TETRIS_KEY_MASK = 31;
+export const TetrisKey = { Left: 1, Right: 2, Rotate: 4, SoftDrop: 8, Drop: 16, RotateCcw: 32, Rotate180: 64, Hold: 128 } as const;
+export const TETRIS_KEY_MASK = 255;
 const HELD_KEYS = TetrisKey.Left | TetrisKey.Right | TetrisKey.SoftDrop;
 
 /** 1.5 rows per second: the board is a side task, but one that never stops. */
@@ -86,7 +86,10 @@ export class TetrisRunner {
     // Soft drop speeds the fall up while held; it never locks the piece by itself.
     if (changed & TetrisKey.SoftDrop) g.apply(keys & TetrisKey.SoftDrop ? Input.SoftDropDown : Input.SoftDropUp, now);
     this.held = keys & HELD_KEYS;
+    if (keys & TetrisKey.Hold) g.apply(Input.Hold, now);
     if (keys & TetrisKey.Rotate) g.apply(Input.RotateCw, now);
+    if (keys & TetrisKey.RotateCcw) g.apply(Input.RotateCcw, now);
+    if (keys & TetrisKey.Rotate180) g.apply(Input.Rotate180, now);
     if (keys & TetrisKey.Drop) g.apply(Input.HardDrop, now);
     g.tick(now);
     for (const event of g.drainEvents()) {
