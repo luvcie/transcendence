@@ -68,10 +68,12 @@ export class EmbeddedTransport extends BunWebSockets {
     return handle;
   }
 
-  message(handle: EmbeddedSocket, message: ArrayBufferView | ArrayBuffer | string) {
+  message(handle: EmbeddedSocket, message: unknown) {
     const bytes = typeof message === "string" ? Buffer.from(message)
       : message instanceof ArrayBuffer ? Buffer.from(message)
-      : Buffer.from(message.buffer, message.byteOffset, message.byteLength);
+      : ArrayBuffer.isView(message) ? Buffer.from(message.buffer, message.byteOffset, message.byteLength)
+      : null;
+    if (!bytes) return;
     this.clientWrappers.get(handle as never)?.emit("message", bytes);
   }
 
