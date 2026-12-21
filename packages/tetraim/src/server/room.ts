@@ -27,7 +27,7 @@ export class TetraimRoom extends Room {
 
   static generateCode(): string {
     let code = "";
-    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
     return code;
   }
 
