@@ -27,7 +27,6 @@ interface Seat {
   token: string;
   name: string;
   skin: string;
-  profileId?: string;
   peer?: Peer;
   room?: Room;
   ready: boolean;
@@ -230,7 +229,7 @@ export class Rooms {
       seat = existing;
     } else {
       if (this.sessions.size >= 256) { this.error(peer, "CAPACITY"); return; }
-      seat = { id: this.random.id(), token: this.random.id() + this.random.id(), name: command.name.trim() || "Guest", skin: "classic", profileId: command.guestProfileId,
+      seat = { id: this.random.id(), token: this.random.id() + this.random.id(), name: command.name.trim() || "Guest", skin: "classic",
         ready: false, prepared: false, handling: { ...DEFAULT_HANDLING }, deadline: null, lastSeen: now,
         generation: 0, nextSeq: 1, pending: new Map(), history: new Map(), rejections: [], inputs: new Bucket(240, 64, now) };
       this.sessions.set(seat.token, seat);

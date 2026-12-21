@@ -169,6 +169,31 @@ test("supports local overrides and ignores late skin completions after disposal"
   expect(canvas.calls).toHaveLength(calls);
 });
 
+test("local Classic override does not load other players' skins", () => {
+  const requested: string[] = [];
+  const h = harness(2, 10, { appearance: { skinIds: { p0: "four", p1: "tetrio" } },
+    localSkin: () => undefined, loadSkin: async def => { requested.push(def.id); return undefined; } });
+  h.view.render(h.state);
+  expect(requested).toEqual([]);
+  h.view.dispose();
+});
+
+test("switching to local skins prevents later replay skin requests", () => {
+  const requested: string[] = [];
+  let local = false;
+  const h = harness(2, 10, { appearance: { skinIds: { p0: "four" } },
+    localSkin: () => local ? undefined : null, loadSkin: async def => { requested.push(def.id); return undefined; } });
+  h.view.render(h.state);
+  expect(requested).toEqual(["four"]);
+  local = true;
+  h.view.setAppearance({ skinIds: { p0: "tetrio" } });
+  expect(requested).toEqual(["four"]);
+  local = false;
+  h.view.render(h.state);
+  expect(requested).toEqual(["four", "tetrio"]);
+  h.view.dispose();
+});
+
 test.each([4, 5, 6, 7, 8, 9, 10, 11, 12])("preserves %i-column board proportions and reuses canvases on resize", width => {
   const h = harness(8, width);
   h.view.render(h.state);

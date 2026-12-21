@@ -2,7 +2,9 @@ import { Elysia, ValidationError } from "elysia";
 import { staticPlugin } from "@elysiajs/static";
 import { resolve } from "node:path";
 import { ClientCommandSchema, ServerMessageSchema, type ServerMessage } from "@42tris/protocol";
+import { openDatabase, type Db } from "@42tris/db";
 import type { EmbeddedSocket, EmbeddedTransport } from "@42tris/tetraim/server";
+import { auth } from "./auth/routes";
 import { NetplayMetrics } from "./netplay-metrics";
 import { Rooms, type Peer } from "./rooms";
 import { createSkinSource } from "./skin-source";
@@ -15,6 +17,8 @@ export interface ServerOptions {
   scheduled?: boolean;
   /** Tetraim's Colyseus transport, served under /colyseus on this server's port. */
   tetraim?: EmbeddedTransport;
+  // Accounts and login sessions. main.ts opens DATABASE_PATH; without one, a fresh in-memory database.
+  db?: Db;
 }
 interface SocketLease {
   peer: Peer;
@@ -57,6 +61,7 @@ export function createApp(options: ServerOptions = {}) {
       if (++attempt.count > 20) return new Response("RATE_LIMIT", { status: 429 });
       attempts.set(ip, attempt);
     })
+    .use(auth({ db: options.db ?? openDatabase(":memory:"), production: options.production, origins: allowed }))
     .get("/api/health", () => ({ ok: true as const, protocol: 1 as const, serverNow: rooms.now() }))
     .get("/api/skin-source", ({ query }) => skinSource(query.path))
     .get("/api/rooms/:code/replay", ({ params, request }) => {

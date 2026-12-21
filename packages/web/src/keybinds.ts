@@ -21,9 +21,21 @@ export const DEFAULT_KEYBINDS: Keybinds = {
   hardDrop: [" ", ""],
   clockwise: ["arrowup", "x"],
   counterclockwise: ["z", "control"],
-  rotate180: ["<", ""],
+  rotate180: ["a", ""],
   hold: ["shift", ""],
   restart: ["r", ""],
+  pause: ["escape", ""],
+};
+export const ASHLEY_KEYBINDS: Keybinds = {
+  left: ["a", ""],
+  right: ["d", ""],
+  softDrop: [" ", ""],
+  hardDrop: ["s", ""],
+  clockwise: ["e", ""],
+  counterclockwise: ["q", ""],
+  rotate180: ["r", ""],
+  hold: ["shift", ""],
+  restart: ["backspace", ""],
   pause: ["escape", ""],
 };
 export const actionNames = Object.keys(ACTIONS) as Action[];

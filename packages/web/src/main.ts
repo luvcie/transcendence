@@ -8,12 +8,11 @@ import { mountCompetitivePlayback } from "./competitive-playback";
 import type { requestCompetitiveReplay } from "./replay-request";
 import {
   ROWS,
-  Input,
   type PieceId,
   type InputId,
 } from "@42tris/core";
 import { loadHandling, setupDisplayToggle, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
-import { ACTIONS, actionNames, keyLabel, type Action } from "./keybinds";
+import { ACTIONS, type Action } from "./keybinds";
 import { loadKeybinds, setupKeybinds } from "./keybind-settings";
 import { SkinState } from "./skin-state";
 import { setupSettingsTabs, setupSkins } from "./skin-settings";
@@ -35,6 +34,10 @@ import { mountGameplayInput } from "./gameplay-input";
 import { createTouchControls } from "./touch-controls";
 import { mountHoldExit } from "./hold-exit";
 import { mountGuestMenuEscape } from "./guest-menu";
+import { createClient } from "@42tris/protocol/client";
+import { AccountState } from "./account/account-state";
+import { mountAccountDialog } from "./account/account-dialog";
+import { mountAccountMenu } from "./account/account-menu";
 import { renderOnlineWaiting } from "./waiting-view";
 import { bindGameStats, snapshotDisplay, type GameDisplay } from "./game-display";
 import { initialView, mountAppView, onlineView, toolPaths, type ToolView } from "./app-view";
@@ -83,7 +86,6 @@ const holdCanvas = document.querySelector<HTMLCanvasElement>("#hold-preview")!;
 const holdCtx = holdCanvas.getContext("2d")!;
 const nextCanvas = document.querySelector<HTMLCanvasElement>("#next-preview")!;
 const nextCtx = nextCanvas.getContext("2d")!;
-const holdButton = document.querySelector<HTMLButtonElement>("#hold-button")!;
 const touchControls = createTouchControls(document.querySelector<HTMLElement>("#game-touch-controls")!);
 const coarsePointer = matchMedia("(pointer: coarse)");
 const phonePortrait = matchMedia("(pointer: coarse) and (max-width: 663px) and (orientation: portrait)");
@@ -102,7 +104,7 @@ const countdownOverlay = document.querySelector<HTMLElement>("#sprint-countdown"
 let resetOnFinesseFault = false;
 let soundOnFinesseFault = false;
 const bindings = loadKeybinds();
-const cancelKeyCapture = setupKeybinds(bindings, updateControls);
+const cancelKeyCapture = setupKeybinds(bindings);
 const multiplayerSkins = new MultiplayerSkinPreference();
 setupMultiplayerSkinSetting(multiplayerSkins);
 const soundPlayer = new SoundPlayer();
@@ -113,7 +115,7 @@ const audioSettings = mountAudioSettings(document.querySelector<HTMLElement>("#a
 const soundSettings = setupSounds(sounds, soundPlayer, audioSettings.refreshSounds);
 const gameSounds = new GameSounds(() => sounds.preferences.enabled ? sounds.loaded?.pack : undefined,
   clips => {
-    if (sounds.preferences.enabled && sounds.loaded && !document.hidden && !atHome && !settingsDialog.open && !activePlayback()) soundPlayer.play(clips, sounds.loaded);
+    if (sounds.preferences.enabled && sounds.loaded && !document.hidden && !atHome && !settingsDialog.open && !accountDialog.open && !activePlayback()) soundPlayer.play(clips, sounds.loaded);
   }, () => !!online || soundOnFinesseFault);
 const replaySoundOutput: ReplaySoundOutput = {
   pack: () => sounds.preferences.enabled && sounds.preferences.active !== "silent" ? sounds.loaded?.pack : undefined,
@@ -137,13 +139,6 @@ void setupSurgeIcon();
 setupTouchDisplaySettings(coarsePointer);
 // Zen is selected per game; old preferences no longer control gameplay.
 try { localStorage.removeItem("42tris.zen"); } catch { /* Storage is optional. */ }
-
-function updateControls() {
-  document.querySelector("#controls")!.textContent = actionNames.map(action =>
-    `${bindings[action].filter(Boolean).map(keyLabel).join(" / ") || "Unbound"}: ${ACTIONS[action].label}`
-  ).join(" · ");
-}
-updateControls();
 
 // Desynchronized canvas lets the browser skip the compositor queue, lowering input latency.
 const ctx = canvas.getContext("2d", { desynchronized: true })!;
@@ -183,6 +178,14 @@ const navSettingsButton = document.querySelector<HTMLButtonElement>("#nav-settin
 const guestMenu = document.querySelector<HTMLDetailsElement>("#guest-menu")!;
 const guestSummary = guestMenu.querySelector("summary")!;
 const disposeGuestMenuEscape = mountGuestMenuEscape(window, guestMenu);
+const accountDialog = document.querySelector<HTMLDialogElement>("#account-dialog")!;
+const account = new AccountState(createClient(location.origin).api.auth);
+const accountForm = mountAccountDialog(accountDialog, { account, close: closeAccount });
+const disposeAccountMenu = mountAccountMenu({ label: guestSummary, panel: guestMenu.querySelector<HTMLElement>(".guest-menu-panel")! }, {
+  account, signIn: openAccount,
+  signedOut: () => { guestMenu.open = false; guestSummary.focus({ preventScroll: true }); },
+});
+void account.refresh();
 const pauseSettingsButton = document.querySelector<HTMLButtonElement>("#settings-button")!;
 const emojiView = document.querySelector<HTMLElement>("#emoji-view")!;
 const minolensView = document.querySelector<HTMLElement>("#minolens-view")!;
@@ -196,7 +199,7 @@ const volumeOverlay = mountVolumeOverlay(document, window, {
 });
 const holdExit = mountHoldExit(window, document, {
   active: () => !atHome && !online && !activePlayback() && !!solo && !solo.paused && !solo.result
-    && !document.hidden && !settingsDialog.open && !pauseDialog.open && !abandonDialog.open,
+    && !document.hidden && !settingsDialog.open && !accountDialog.open && !pauseDialog.open && !abandonDialog.open,
   exit: () => showLocalMenu(),
 });
 
@@ -245,31 +248,55 @@ async function resume() {
     await music.prepare();
     if (solo !== game || request !== modeRequest || document.hidden || !document.hasFocus()) return;
   }
-  const closingSettings = settingsDialog.open;
+  // The header button that opened the dialog being closed gets the focus back when there is no game to return to.
+  const opener = settingsDialog.open ? navSettingsButton : accountDialog.open ? guestSummary : null;
   cancelKeyCapture();
   settingsDialog.close();
+  accountDialog.close();
   pauseDialog.close();
   if (!online && !playback && solo?.mode === "zen") solo.setPaused(false, performance.now());
   syncZenMusic();
-  if (closingSettings && (atHome || solo?.result || activePlayback())) navSettingsButton.focus({ preventScroll: true });
+  if (opener && (atHome || solo?.result || activePlayback())) opener.focus({ preventScroll: true });
   else focusView();
 }
 
-let settingsFromMenu = false;
-function openSettings(fromMenu: boolean) {
+// Before a dialog covers the game: a replay and Zen pause, a sprint keeps its clock but lets go of the keys,
+// an online game releases them. From the pause menu the game is already paused.
+function holdGame(fromMenu: boolean) {
   holdExit.cancel();
   const replay = activePlayback();
   if (replay) { replay.pause(); lastFrameAt = null; syncPlaybackControls(); }
-  settingsFromMenu = fromMenu;
   if (fromMenu) pauseDialog.close();
   else if (online) online.session.release();
   else if (solo?.mode !== "sprint") {
     solo?.setPaused(true, performance.now());
     inputMount.clear();
   } else releaseSoloControls();
+}
+
+let settingsFromMenu = false;
+function openSettings(fromMenu: boolean) {
+  settingsFromMenu = fromMenu;
+  holdGame(fromMenu);
   settingsDialog.showModal();
   refreshHud();
   syncZenMusic();
+}
+
+// Sign in and sign up, from the header's account menu: it holds the game like Settings does.
+function openAccount() {
+  guestMenu.open = false;
+  holdGame(false);
+  accountForm.reset();
+  accountDialog.showModal();
+  refreshHud();
+  syncZenMusic();
+}
+
+function closeAccount() {
+  // Empty the form now, so a typed password does not stay in the page.
+  accountForm.reset();
+  void resume();
 }
 
 function closeSettings() {
@@ -544,13 +571,14 @@ navSettingsButton.addEventListener("click", () => {
 });
 document.querySelector("#settings-back")!.addEventListener("click", closeSettings);
 dismissSettingsOnBackdrop(settingsDialog, closeSettings);
-holdButton.addEventListener("click", () => {
-  applyInput(Input.Hold);
-  holdButton.blur();
-});
 for (const dialog of [pauseDialog, settingsDialog]) {
   dialog.addEventListener("cancel", e => e.preventDefault());
 }
+// Escape reaches toggleMenu first. Other ways to close it (a phone's back gesture) also let the game go on.
+accountDialog.addEventListener("cancel", e => {
+  e.preventDefault();
+  closeAccount();
+});
 function handleFocusLoss() {
   volumeOverlay.hide();
   void music.setPlaying(false);
@@ -611,7 +639,8 @@ function backToResults(): void {
 function watchCompetitiveReplay(replay: Awaited<ReturnType<typeof requestCompetitiveReplay>>): void {
   stopPlayback();
   const audiblePlayback = withMatchReplaySounds(replay.playback, online?.session.playerId ?? replay.playback.state.roster[0], replaySoundOutput);
-  competitivePlayback = mountCompetitivePlayback(matchReplayHost, audiblePlayback, replay.summary, replay.appearance, skins.load);
+  competitivePlayback = mountCompetitivePlayback(matchReplayHost, audiblePlayback, replay.summary, replay.appearance, skins.load,
+    () => multiplayerSkins.mode === "local" ? skins.loaded : null);
   showView("matchReplay");
   status.textContent = `${replay.playback.state.roster.length} players`;
   status.hidden = false;
@@ -668,7 +697,7 @@ function refreshHud() {
   setHidden(zenStatus, playback !== null || (!display.zen && (!sprint || !!solo?.started)));
   setText(zenStatus, online ? "Online practice · Ctrl+Z to undo; restart resets your board."
     : sprint ? "Sprint 40L · Make your first move to start the clock."
-    : `Zen · Ctrl+Z to undo (${undoCount} available)`);
+    : "Zen · Ctrl+Z to undo");
   if (solo?.result && !online && !playback && resultPanel.hidden) {
     holdExit.cancel();
     volumeOverlay.hide();
@@ -744,7 +773,6 @@ function render() {
   setAttributeIfChanged(canvas, "aria-label", "42tris playfield");
   const holdCell = fitCanvas(holdCanvas, 5, 3);
   holdCtx.clearRect(0, 0, holdCanvas.width, holdCanvas.height);
-  setDisabled(holdButton, countdown.active || playback !== null || display.holdLocked || display.paused || display.topOut || display.starting || !!solo?.result || onlineBlocked);
   setAttributeIfChanged(holdCanvas, "aria-label", display.held === null ? "Hold empty" : `Held piece ${LETTERS[display.held]}`);
   if (display.held !== null) drawPiecePreview(holdCtx, display.held, holdCell, holdCanvas.width, holdCanvas.height, 0, skins.loaded);
 
@@ -766,6 +794,7 @@ function toggleMenu() {
     return;
   }
   if (settingsDialog.open) { closeSettings(); return; }
+  if (accountDialog.open) { closeAccount(); return; }
   if (activePlayback()) { backToResults(); return; }
   if (abandonDialog.open) abandonDialog.close("cancel");
   else if (online?.detailsOpen) online.closeDetails();
@@ -775,7 +804,7 @@ function toggleMenu() {
 const inputMount = mountGameplayInput(window, {
   bindings, pressed, touch: touchControls,
   editable: target => target instanceof HTMLElement && !!target.closest("input, textarea, select, button, summary, a, [contenteditable=true], [role=slider]"),
-  blocked: action => countdown.active || abandonDialog.open || pauseDialog.open || settingsDialog.open
+  blocked: action => countdown.active || abandonDialog.open || pauseDialog.open || settingsDialog.open || accountDialog.open
     || !!online?.detailsOpen || atHome || activePlayback() !== null
     || (online ? !(action === "undo" ? online.session.canUndoPractice : online.session.canPlay)
       : !solo || (solo.result ? action !== "restart" : solo.paused)),
@@ -848,9 +877,11 @@ window.addEventListener("pagehide", e => {
   holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop();
   if (!e.persisted) {
     showView.disposeHome(); audioSettings.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
+    accountForm.dispose(); disposeAccountMenu();
     inputMount(); replayControls.dispose(); stopPlayback();
   }
 });
-window.addEventListener("pageshow", e => { if (e.persisted) { online?.session.start(); frameId = requestAnimationFrame(frame); } });
+// A page restored from the back/forward cache may have missed a log in or out in another tab.
+window.addEventListener("pageshow", e => { if (e.persisted) { online?.session.start(); frameId = requestAnimationFrame(frame); void account.refresh(); } });
 if (entryView === "emoji" || entryView === "minolens") showTool(entryView, false);
 else if (!atHome) enterOnline();

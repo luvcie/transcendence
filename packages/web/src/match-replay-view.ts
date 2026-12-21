@@ -41,6 +41,8 @@ export function mountMatchReplay(root: HTMLElement, options: {
   loadSkin?: ReturnType<typeof createSkinLoader>;
   /** A locally loaded override; custom image URLs never enter shared metadata. */
   skinOverride?: (playerId: string) => LoadedSkin | undefined;
+  /** null uses shared skins; undefined uses the local Classic skin. */
+  localSkin?: () => LoadedSkin | null | undefined;
 } = {}) {
   const document = root.ownerDocument;
   const container = document.createElement("section");
@@ -66,7 +68,9 @@ export function mountMatchReplay(root: HTMLElement, options: {
     if (disposed || !state) return;
     state.roster.forEach((id, i) => {
       const skinId = Object.hasOwn(appearance.skinIds ?? {}, id) ? appearance.skinIds![id] : undefined;
-      drawMultiplayerBoard(boards.get(id)!, state!.players[i].game, options.skinOverride?.(id) ?? skins.get(skinId), true);
+      const local = options.localSkin ? options.localSkin() : null;
+      const skin = local === null ? options.skinOverride?.(id) ?? skins.get(skinId) : local;
+      drawMultiplayerBoard(boards.get(id)!, state!.players[i].game, skin, true);
     });
   }
 

@@ -28,9 +28,15 @@ server with Bun's watch mode and the Vite frontend. The backend listens on
 `127.0.0.1:3000`; Vite proxies `/api` and `/ws` to it. If you change the backend
 port, update the [Vite proxy](../packages/web/vite.config.ts) too.
 
-You don't need Docker, a database, an `.env` file or extra configuration for
-local development. Rooms and sessions are kept in server memory and disappear
-when the server restarts. Stop the development servers with `Ctrl+C`.
+You don't need Docker, a database server, an `.env` file or extra configuration
+for local development. The server keeps user accounts and login sessions in
+SQLite: on startup it creates `data/42tris.db` (ignored by git) and applies any
+pending migrations, so you stay logged in across restarts. Expired login
+sessions are deleted at startup, then every hour. To use another file,
+set `DATABASE_PATH` to an absolute path: the server starts from
+`packages/server`, so a relative path would point inside that folder. Game rooms
+and guest sessions are kept in server memory and disappear when the server
+restarts. Stop the development servers with `Ctrl+C`.
 
 ## Repository structure
 
@@ -41,6 +47,7 @@ dependencies to share local TypeScript code without publishing it.
 ```text
 packages/
   core/
+  db/
   match/
   protocol/
   replay/
@@ -52,6 +59,7 @@ docs/
 | Area | Package |
 | --- | --- |
 | Pieces, movement, timing, clears or attacks | [core](../packages/core/) |
+| Account tables, migrations or the SQLite connection | [db](../packages/db/) |
 | Garbage routing, rounds, scores or prediction rules | [match](../packages/match/) |
 | WebSocket message shapes or the typed client | [protocol](../packages/protocol/) |
 | Recording, replay playback or verification | [replay](../packages/replay/) |
@@ -77,10 +85,12 @@ introduces Solid 2.0, Kobalte 2.0 alpha and UnoCSS Wind4 for mode selection and
 Audio settings. It also adds a shared UI foundation and browser tests. The game
 engine remains independent of the UI framework, and gameplay still uses Canvas.
 
-Accounts, profiles, friends and persistent statistics are planned. The plan in
-PR #5 proposes SQLite with Drizzle for storage and Caddy for HTTPS in Docker
-Compose. None is needed to run the current app. See the PR's project plan and
-the [architecture notes](ARCHITECTURE.md) for the decisions and open questions.
+You can create an account and sign in from the header's menu. Profiles, friends
+and persistent statistics are planned. Accounts are stored in SQLite through
+Drizzle, and `docker compose up --build` serves the app over HTTPS behind Caddy
+(see [Running with Docker](../README.md#running-with-docker)). See the PR #5
+project plan and the [architecture notes](ARCHITECTURE.md) for the decisions and
+open questions.
 
 ## How a game runs
 

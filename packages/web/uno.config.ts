@@ -16,6 +16,8 @@ export default defineConfig<Theme>({
         control: "var(--ui-control)",
         "control-border": "var(--ui-control-border)",
         accent: "var(--ui-accent)",
+        muted: "var(--ui-muted)",
+        danger: "var(--ui-danger)",
       },
     },
   },

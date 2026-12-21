@@ -110,3 +110,18 @@ export const ServerMessageSchema = t.Unsafe<ServerMessage>(t.Union([
   object({ type: t.Literal("pong"), nonce: t.String(), serverNow: t.Number() }),
 ]));
 export type { MatchState, MatchInput, MatchEvent };
+
+// Accounts (/api/auth). The server validates request bodies with these; the account forms reuse them.
+export const EmailSchema = t.String({ format: "email", maxLength: 254 });
+// ASCII only: the database compares usernames with COLLATE NOCASE, which only folds A-Z.
+export const UsernameSchema = t.String({ minLength: 3, maxLength: 20, pattern: "^[A-Za-z0-9_-]+$" });
+// The upper bound matters: argon2id is slow on purpose, so huge passwords would be a cheap way to load the server.
+export const PasswordSchema = t.String({ minLength: 8, maxLength: 128 });
+export const RegisterBodySchema = object({ email: EmailSchema, username: UsernameSchema, password: PasswordSchema });
+// Logging in only bounds the password: the length rules apply when a password is chosen, not when it is checked.
+export const LoginBodySchema = object({ email: EmailSchema, password: text(128) });
+// What the API shows of an account, never the password hash. createdAt is in ms since 1970, like Date.now().
+export const PublicUserSchema = object({ id: integer(1), email: t.String(), username: t.String(), createdAt: integer() });
+export type RegisterBody = Static<typeof RegisterBodySchema>;
+export type LoginBody = Static<typeof LoginBodySchema>;
+export type PublicUser = Static<typeof PublicUserSchema>;

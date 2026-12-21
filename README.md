@@ -174,8 +174,8 @@ Tests require permission to bind loopback sockets. The [Dockerfile](Dockerfile)
 builds and starts the same application with `HOST=0.0.0.0`; [fly.toml](fly.toml)
 contains the Fly.io service configuration.
 
-The chooser and Audio browser tests use Node.js 22.12 or newer and headless
-Chromium. From the repository root after `bun install --frozen-lockfile`:
+The chooser, Audio and account browser tests use Node.js 22.12 or newer and
+headless Chromium. From the repository root after `bun install --frozen-lockfile`:
 
 ```sh
 bun run --cwd packages/web playwright install --only-shell chromium
@@ -184,9 +184,33 @@ bun run test:browser
 
 The browser suite builds the web app and starts Vite preview on
 `127.0.0.1:4173`. It runs separately from the package tests and needs no API
-server. Linux hosts may also need the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies).
+server: the account tests answer `/api/auth` themselves with Playwright's
+`page.route`. They fail on any error or warning in the browser console, HTTP
+error answers included, except the server failures a test chooses. Linux hosts may also need the [Playwright system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies).
 To use an installed Chromium, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path
 when running `bun run test:browser`.
+
+## Running with Docker
+
+One command from a fresh clone, with Docker Compose v2:
+
+```sh
+docker compose up --build
+```
+
+Open `https://localhost:8443`. [Caddy](Caddyfile) serves HTTPS with a certificate
+from its own local authority, so the browser shows a certificate warning that has
+to be accepted. The game server publishes no port: browsers only reach it through
+Caddy, which forwards HTTP and WebSocket traffic over the compose network. The
+server runs as the image's `bun` user.
+
+Accounts are kept in the `db` volume and Caddy's authority in `caddy-data`, so
+both survive `docker compose down`; `docker compose down -v` deletes them.
+
+No `.env` file is required. To play from other computers on the same network,
+copy [.env.example](.env.example) to `.env`, set `PUBLIC_HOST` to this computer's
+IP address, run the command again, and open `https://<that address>:8443` on
+every computer.
 
 ## Multiplayer architecture
 

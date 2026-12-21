@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEYBINDS, actionForKey, parseKeybinds, validateKeybinds } from "./src/keybinds";
+import { ASHLEY_KEYBINDS, DEFAULT_KEYBINDS, actionForKey, parseKeybinds, validateKeybinds } from "./src/keybinds";
 import { FakeDocument } from "./test-dom";
 
 test("defaults include Shift hold and both rotation aliases", () => {
@@ -7,7 +7,7 @@ test("defaults include Shift hold and both rotation aliases", () => {
   expect(actionForKey(DEFAULT_KEYBINDS, "Shift")).toBe("hold");
   expect(actionForKey(DEFAULT_KEYBINDS, "X")).toBe("clockwise");
   expect(actionForKey(DEFAULT_KEYBINDS, "ArrowUp")).toBe("clockwise");
-  expect(actionForKey(DEFAULT_KEYBINDS, "<")).toBe("rotate180");
+  expect(actionForKey(DEFAULT_KEYBINDS, "a")).toBe("rotate180");
 });
 
 test("restart defaults to R and can be rebound", () => {
@@ -73,7 +73,7 @@ test("keybinds remain editable after a failed save and merge again after recover
     Object.assign(globalThis, { document, window, localStorage });
     const { loadKeybinds, setupKeybinds } = await import("./src/keybind-settings");
     const bindings = loadKeybinds();
-    setupKeybinds(bindings, () => {});
+    setupKeybinds(bindings);
     const buttons = document.querySelector("#keybind-controls").children.flatMap(row => row.children.flatMap(slot => slot.children));
     const click = (label: string) => buttons.find(button => button.getAttribute("aria-label") === label)!.dispatchEvent(new Event("click"));
     const assign = (label: string, key: string) => {
@@ -90,8 +90,8 @@ test("keybinds remain editable after a failed save and merge again after recover
     expect(note.textContent).toContain("apply for this session");
 
     full = false;
-    assign("Move left, key 2", "a");
-    expect(parseKeybinds(saved)).toMatchObject({ left: ["arrowleft", "a"], restart: ["r", "shift"] });
+    assign("Move left, key 2", "s");
+    expect(parseKeybinds(saved)).toMatchObject({ left: ["arrowleft", "s"], restart: ["r", "shift"] });
 
     saved = JSON.stringify({ ...parseKeybinds(saved), right: ["d", ""] });
     assign("Move left, key 2", "q");
@@ -105,6 +105,16 @@ test("keybinds remain editable after a failed save and merge again after recover
     assign("Move left, key 2", "s");
     expect(bindings).toMatchObject({ left: ["arrowleft", "s"], right: ["f", ""] });
     expect(parseKeybinds(saved)).toEqual(bindings);
+
+    document.querySelector("#ashley-keybinds").dispatchEvent(new Event("click"));
+    validateKeybinds(bindings);
+    expect(bindings).toEqual(ASHLEY_KEYBINDS);
+    expect(parseKeybinds(saved)).toEqual(ASHLEY_KEYBINDS);
+    expect(actionForKey(bindings, "r")).toBe("rotate180");
+    expect(actionForKey(bindings, " ")).toBe("softDrop");
+    document.querySelector("#reset-keybinds").dispatchEvent(new Event("click"));
+    expect(bindings).toEqual(DEFAULT_KEYBINDS);
+    expect(parseKeybinds(saved)).toEqual(DEFAULT_KEYBINDS);
   } finally {
     globals.forEach((name, index) => {
       if (originals[index]) Object.defineProperty(globalThis, name, originals[index]!);

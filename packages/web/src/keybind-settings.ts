@@ -1,4 +1,4 @@
-import { ACTIONS, DEFAULT_KEYBINDS, actionForKey, actionNames, keyLabel, parseKeybinds, type Action, type Keybinds } from "./keybinds";
+import { ACTIONS, ASHLEY_KEYBINDS, DEFAULT_KEYBINDS, actionForKey, actionNames, keyLabel, parseKeybinds, type Action, type Keybinds } from "./keybinds";
 import { updatePreferences, withPreferenceLock } from "./preference-storage";
 
 const storageKey = "42tris.keybinds";
@@ -14,7 +14,7 @@ export function loadKeybinds(): Keybinds {
   return structuredClone(DEFAULT_KEYBINDS);
 }
 
-export function setupKeybinds(bindings: Keybinds, onChange: () => void): () => void {
+export function setupKeybinds(bindings: Keybinds): () => void {
   const container = document.querySelector<HTMLDivElement>("#keybind-controls")!;
   const buttons = new Map<Action, HTMLButtonElement[]>();
   let capture: { action: Action; slot: number } | null = null;
@@ -40,7 +40,6 @@ export function setupKeybinds(bindings: Keybinds, onChange: () => void): () => v
         Object.assign(bindings, preferences);
         if (capture === previousCapture) capture = null;
         refresh();
-        onChange();
         note.textContent = saved ? "Keybinds saved on this device." : "Keybinds apply for this session; browser storage is unavailable.";
       } catch (error) {
         note.textContent = (error as Error).message;
@@ -105,6 +104,9 @@ export function setupKeybinds(bindings: Keybinds, onChange: () => void): () => v
     }
     setBinding(capture.action, capture.slot, key);
   }, true);
+  document.querySelector("#ashley-keybinds")!.addEventListener("click", () => {
+    save(() => structuredClone(ASHLEY_KEYBINDS));
+  });
   document.querySelector("#reset-keybinds")!.addEventListener("click", () => {
     save(() => structuredClone(DEFAULT_KEYBINDS));
   });
