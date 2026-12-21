@@ -1,8 +1,9 @@
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
-  DT, dequantYaw, EYE_OFFSET, Gun, MAX_HP, MOVE_SPEED, TICK_RATE, VIEW_TICK_SCALE, WEAPONS,
+  Button, CRUSHED, DROP_TYPES, dropCubes, dropLandTick, dropY, PIECE_COLORS, TERRAIN_CUBE,
+  DT, dequantYaw, RESPAWN_TICKS, EYE_OFFSET, Gun, MAX_HP, MOVE_SPEED, TICK_RATE, VIEW_TICK_SCALE, WEAPONS,
   eyeOf, quantPitch, quantYaw, shotDirections, spawnState, SPAWNS, TetrisRunner, tracePellet,
-  type ArenaPhysics, type EndReason, type Hitbox, type HitMsg, type InputCmd, type KillMsg, type Phase, type PhaseMsg,
+  type ArenaPhysics, type Drop, type DropsMsg, type EndReason, type Hitbox, type HitMsg, type InputCmd, type KillMsg, type Phase, type PhaseMsg,
   type PlayerSnapshot, type RosterEntry, type ShotMsg, type ShotTarget, type Snapshot, type TetrisSync, type UpgradeMsg,
   type WelcomeMsg,
 } from "@42tris/tetraim";
@@ -18,9 +19,12 @@ import type { TetrisPanel } from "./tetris-panel";
 const TRACER: Record<number, { width: number; life: number }> = {
   [Gun.J]: { width: 0.016, life: 0.07 }, [Gun.T]: { width: 0.012, life: 0.07 }, [Gun.JJ]: { width: 0.012, life: 0.05 },
   [Gun.S]: { width: 0.02, life: 0.08 }, [Gun.Square]: { width: 0.03, life: 0.12 }, [Gun.I]: { width: 0.035, life: 0.3 },
+  [Gun.QuadI]: { width: 0.035, life: 0.3 },
 };
 
 const MAX_TICKS_PER_FRAME = 5;
+/** Metres walked per footstep. */
+const STRIDE = 2.4;
 
 export interface GameCallbacks {
   /** Phase or overlay-relevant state changed. */
@@ -54,11 +58,17 @@ export class ArenaGame implements ArenaEvents {
   private me: PlayerSnapshot | undefined;
   private them: PlayerSnapshot | undefined;
   private alive = true;
+  /** Server tick at which we come back after being killed. */
+  private respawnTick = 0;
   private seq = 0;
   private accumulator = 0;
   private lastFrame = 0;
   private renderTick = 0;
   private opponent: RemoteView | null = null;
+  private readonly lastStep = { x: 0, z: 0 };
+  private myStride = 0;
+  private theirStep: { x: number; z: number } | null = null;
+  private theirStride = 0;
   private lastCountdown = -1;
   /** The predicted tetris board: the server's last sync plus our unacknowledged inputs. */
   private tetrisBoard: TetrisRunner | null = null;
@@ -70,6 +80,10 @@ export class ArenaGame implements ArenaEvents {
   private shownWeapon = -1;
   private opponentFlash = 0;
   private statsTimer = 0;
+  /** Every drop this match, and the ids of those already landed (and in the rubble mesh). */
+  private dropList: Drop[] = [];
+  private readonly landed = new Set<number>();
+  private fallingRow = new Map<number, number>();
 
   constructor(
     private readonly renderer: TetraimRenderer,
@@ -130,6 +144,57 @@ export class ArenaGame implements ArenaEvents {
     this.tetrisBoard = board;
   }
 
+  drops(m: DropsMsg) {
+    if (m.reset) {
+      this.dropList = [];
+      this.landed.clear();
+      this.fallingRow.clear();
+      this.physics.clearDrops();
+      this.renderer.setRubble([]);
+      this.renderer.setFalling("", []);
+    }
+    this.dropList.push(...m.drops);
+  }
+
+  /**
+   * Places every drop at its row for the current server tick: falling ones
+   * step down a whole cube at a time, landed ones join the rubble. The client
+   * physics gets the same cubes, so prediction walks on them too.
+   */
+  private updateDrops(now: number) {
+    if (!this.clock.ready) return;
+    const tick = this.clock.tick(now);
+    let landedNow = false;
+    const falling: { d: Drop; y: number }[] = [];
+    for (const d of this.dropList) {
+      if (this.landed.has(d.id)) continue;
+      if (tick >= dropLandTick(d)) {
+        this.landed.add(d.id);
+        this.fallingRow.delete(d.id);
+        this.physics.setDrop(d.id, dropCubes(d, d.landY), TERRAIN_CUBE);
+        landedNow = true;
+        continue;
+      }
+      const y = dropY(d, tick);
+      if (this.fallingRow.get(d.id) !== y) {
+        this.fallingRow.set(d.id, y);
+        this.physics.setDrop(d.id, dropCubes(d, y), TERRAIN_CUBE);
+      }
+      falling.push({ d, y });
+    }
+    if (landedNow) {
+      this.renderer.setRubble(this.dropList.filter(d => this.landed.has(d.id)).map(d => ({
+        cubes: dropCubes(d, d.landY), color: PIECE_COLORS[DROP_TYPES[d.type]!], size: TERRAIN_CUBE,
+      })));
+    }
+    this.renderer.setFalling(falling.map(f => `${f.d.id}:${f.y}`).join(" "), falling.map(f => ({
+      cubes: dropCubes(f.d, f.y),
+      land: dropCubes(f.d, f.d.landY),
+      color: PIECE_COLORS[DROP_TYPES[f.d.type]!],
+      size: TERRAIN_CUBE,
+    })));
+  }
+
   upgrade(m: UpgradeMsg) {
     const def = WEAPONS[m.weapon]!;
     if (m.player === this.myId) {
@@ -146,7 +211,9 @@ export class ArenaGame implements ArenaEvents {
     this.matchPhase = s.phase;
     this.phaseEnd = s.phaseEnd;
     const me = s.players.find(p => p.id === this.myId);
+    const before = this.them;
     this.them = s.players.find(p => p.id !== this.myId);
+    if (before && this.them && before.id === this.them.id) this.opponentJumps(before, this.them);
     if (!me) return;
     // The server simulated idle inputs while we were silent (hidden tab):
     // continue numbering after them, or our inputs would all be stale.
@@ -159,6 +226,8 @@ export class ArenaGame implements ArenaEvents {
     const respawned = !this.alive && me.alive;
     this.me = me;
     if (respawned) this.recoil = 0;
+    // The snapshot that first shows us dead was sent within a tick or two of the kill.
+    if (this.alive && !me.alive) this.respawnTick = s.tick + RESPAWN_TICKS;
     this.alive = me.alive;
     const teleported = this.predictor.reconcile(me, s.ack, me.alive);
     // Spawns face the arena: adopt the server's view direction whenever we're placed.
@@ -191,15 +260,19 @@ export class ArenaGame implements ArenaEvents {
 
   kill(m: KillMsg) {
     const name = (id: number) => this.names.get(id) ?? "?";
-    const weapon = WEAPONS[m.weapon]!.name;
     const mine = m.killer === this.myId || m.victim === this.myId;
-    this.hud.feedLine(m.killer === m.victim ? `${name(m.victim)} fell out` : `${name(m.killer)} [${weapon}${m.head ? " ✦" : ""}] ${name(m.victim)}`, mine);
+    // Falling out or being crushed by a drop gives the point to the other player.
+    const own = m.killer === m.victim;
+    const scorer = own ? [...this.names.keys()].find(id => id !== m.victim) ?? -1 : m.killer;
+    const how = m.weapon === CRUSHED ? "got crushed" : "fell out";
+    const weapon = WEAPONS[m.weapon]?.name ?? "";
+    this.hud.feedLine(own ? `${name(m.victim)} ${how} · +1 ${name(scorer)}` : `${name(m.killer)} [${weapon}${m.head ? " ✦" : ""}] ${name(m.victim)}`, mine || scorer === this.myId);
     if (m.victim === this.myId) {
       this.audio.death();
       const p = this.predictor.state;
       this.renderer.fx.burst(new Vector3(p.x, p.y, p.z), PLAYER_COLOR, 24, 6, 0.09);
     } else if (this.opponent) {
-      if (m.killer === this.myId) this.audio.kill();
+      if (scorer === this.myId) this.audio.kill();
       const o = this.opponent;
       for (let i = 0; i < 4; i++) this.renderer.fx.burst(new Vector3(o.x, o.y - 0.75 + i * 0.5, o.z), PLAYER_COLOR, 8, 6, 0.12);
     }
@@ -223,14 +296,20 @@ export class ArenaGame implements ArenaEvents {
     const playing = this.matchPhase === "playing";
     const cmd: InputCmd = {
       seq: ++this.seq,
-      buttons: this.input.locked ? this.input.buttons() : 0,
+      // Never paused: keys count with the mouse free too; only aiming and shooting need it captured.
+      buttons: this.input.locked ? this.input.buttons() : this.input.buttons() & ~Button.Fire,
       yaw: quantYaw(this.input.yaw),
       pitch: quantPitch(this.input.pitch),
-      tetris: this.input.locked && playing ? tetrisKeys : 0,
+      tetris: playing ? tetrisKeys : 0,
       viewTick: Math.max(0, Math.round(this.renderTick * VIEW_TICK_SCALE)),
     };
     const wasReloading = state.reload > 0;
+    const wasGrounded = state.grounded, wall = state.lastWall;
     const fired = this.predictor.apply(cmd, playing, this.alive);
+    // Only fresh inputs get here, never a replay after a correction, so each jump sounds once.
+    const now = this.predictor.state;
+    if (this.alive && now.lastWall !== 0 && now.lastWall !== wall) this.audio.wallJump(0.5);
+    else if (this.alive && wasGrounded && now.vy > 0) this.audio.jump(0.5);
     this.connection.sendInput(cmd);
     if (playing) this.tetrisBoard?.step(cmd.seq, cmd.tetris);
     if (!wasReloading && this.predictor.state.reload > 0 && this.alive) this.audio.reload();
@@ -283,9 +362,11 @@ export class ArenaGame implements ArenaEvents {
     }
     if (ticks === MAX_TICKS_PER_FRAME) this.accumulator = 0;
 
+    this.updateDrops(now);
     this.updateCamera(dt);
     this.updateOpponent(dt);
     this.renderer.fx.update(dt);
+    this.renderer.spinVortex(dt);
     this.updateHud(now, dt);
     this.renderer.scene.render();
     this.renderer.adaptResolution(dt);
@@ -327,11 +408,62 @@ export class ArenaGame implements ArenaEvents {
     vm.root.rotation.x = -this.recoil * 0.12 + reload * 0.6;
   }
 
+  /** The enemy jumped or kicked off a wall between two snapshots: play it where and when they're drawn doing it. */
+  private opponentJumps(before: PlayerSnapshot, after: PlayerSnapshot) {
+    if (!after.alive || !before.alive) return;
+    const wall = after.lastWall !== 0 && after.lastWall !== before.lastWall;
+    const jump = !wall && before.grounded && !after.grounded && after.vy > 0;
+    if (!wall && !jump) return;
+    const { gain, pan } = this.spatial(after.x, after.y, after.z);
+    // The opponent is drawn interpolationDelay ticks in the past: wait until the jump shows.
+    const delay = this.clock.ready ? (this.clock.interpolationDelay() * 1000) / TICK_RATE : 0;
+    setTimeout(() => (wall ? this.audio.wallJump(gain, pan) : this.audio.jump(gain, pan)), delay);
+  }
+
+  /** Loudness (1 right beside you, fading with distance) and stereo side of a sound at a point. */
+  private spatial(x: number, y: number, z: number): { gain: number; pan: number } {
+    const s = this.predictor.state;
+    const dx = x - s.x, dz = z - s.z;
+    const distance = Math.hypot(dx, dz, y - s.y);
+    const yaw = this.input.yaw;
+    // Right of the view direction (sin yaw, cos yaw) is (cos yaw, -sin yaw).
+    const flat = Math.hypot(dx, dz);
+    const pan = flat > 0.01 ? (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / flat : 0;
+    return { gain: 1 / (1 + (distance * distance) / 36), pan: pan * 0.8 };
+  }
+
+  /**
+   * Footsteps: one every STRIDE metres walked on the ground. Yours are quiet
+   * and centred; the enemy's get louder as they get closer, and come from
+   * their side.
+   */
+  private footsteps(dt: number) {
+    const s = this.predictor.state;
+    const mine = this.alive && s.grounded ? Math.hypot(s.x - this.lastStep.x, s.z - this.lastStep.z) : 0;
+    this.lastStep.x = s.x; this.lastStep.z = s.z;
+    // Teleports (respawns, corrections) aren't steps.
+    if (mine < 1) this.myStride += mine;
+    if (this.myStride >= STRIDE) { this.myStride -= STRIDE; this.audio.step(0.12); }
+
+    const o = this.opponent;
+    if (!o) { this.theirStep = null; return; }
+    const moved = this.theirStep && o.grounded ? Math.hypot(o.x - this.theirStep.x, o.z - this.theirStep.z) : 0;
+    this.theirStep = { x: o.x, z: o.z };
+    // Running speed or less; more is a teleport.
+    if (moved < 30 * dt + 0.1) this.theirStride += moved;
+    if (this.theirStride >= STRIDE) {
+      this.theirStride -= STRIDE;
+      const { gain, pan } = this.spatial(o.x, o.y, o.z);
+      this.audio.step(0.45 * gain, pan);
+    }
+  }
+
   private updateOpponent(dt: number) {
     const model = this.renderer.opponent;
     const them = this.them;
     const view = them ? this.interp.sample(them.id, this.renderTick) : null;
     this.opponent = view && view.alive ? { ...view } : null;
+    this.footsteps(dt);
     const visible = !!this.opponent && (them!.protectedTicks === 0 || Math.floor(performance.now() / 90) % 2 === 0);
     model.root.setEnabled(visible);
     if (!view) return;
@@ -361,7 +493,10 @@ export class ArenaGame implements ArenaEvents {
       if (secs !== this.lastCountdown) { this.lastCountdown = secs; this.audio.tick(); }
       hud.setCenter(String(secs));
     } else if (this.matchPhase === "ended") hud.setCenter(this.winner === this.myId ? "Victory" : "Defeat");
-    else if (!this.alive) hud.setCenter("Respawning…");
+    else if (!this.alive) {
+      const secs = Math.max(1, Math.ceil((this.respawnTick - serverNow) / TICK_RATE));
+      hud.setCenter(`Respawning in ${secs}`);
+    }
     else hud.setCenter("");
     if (this.matchPhase !== "countdown") this.lastCountdown = -1;
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Piece, SPAWN_Y } from "@42tris/core";
-import { decodeTetris, encodeTetris, GUN_FOR_PIECE, Gun, TetrisKey, TetrisRunner } from "../src";
-import { brimmingBoard, riggedBoard } from "./boards";
+import { decodeTetris, encodeTetris, GUN_FOR_PIECE, Gun, TetrisKey, TetrisRunner, WEAPONS } from "../src";
+import { brimmingBoard, riggedBoard, tetrisBoard } from "./boards";
 
 function randomKeys(seed: number) {
   let s = seed;
@@ -9,7 +9,7 @@ function randomKeys(seed: number) {
     s = (Math.imul(s, 1103515245) + 12345) >>> 0;
     const r = s / 2 ** 32;
     return (r < 0.3 ? TetrisKey.Left : r < 0.5 ? TetrisKey.Right : 0)
-      | (r * 7 % 1 < 0.05 ? TetrisKey.Rotate : 0) | (r * 13 % 1 < 0.02 ? TetrisKey.Flip : 0) | (r * 29 % 1 < 0.03 ? TetrisKey.Drop : 0);
+      | (r * 7 % 1 < 0.05 ? TetrisKey.Rotate : 0) | (r * 13 % 1 < 0.2 ? TetrisKey.SoftDrop : 0) | (r * 29 % 1 < 0.03 ? TetrisKey.Drop : 0);
   };
 }
 
@@ -35,30 +35,47 @@ describe("tetris board", () => {
     expect(t.game.y).toBe(SPAWN_Y + 6);
   });
 
+  test("holding soft drop speeds the fall up without locking the piece", () => {
+    const slow = TetrisRunner.create(5, 0), fast = TetrisRunner.create(5, 0);
+    for (let seq = 1; seq <= 30; seq++) {
+      slow.step(seq, 0);
+      fast.step(seq, TetrisKey.SoftDrop);
+    }
+    expect(fast.game.y).toBeGreaterThan(slow.game.y + 5);
+    expect(fast.game.saveState().state.dealt).toBe(1);
+  });
+
   test("ignores replayed inputs", () => {
     const t = riggedBoard(Piece.I, 0);
     expect(t.step(5, TetrisKey.Drop).locked).toBe(true);
     expect(t.step(5, TetrisKey.Drop).locked).toBe(false);
   });
 
-  test("the piece that clears the fourth line picks the gun", () => {
+  test("the piece that clears a line picks the gun", () => {
     const pieces = [Piece.I, Piece.T, Piece.J, Piece.L, Piece.S, Piece.Z, Piece.O] as const;
     expect(pieces.map(p => GUN_FOR_PIECE[p])).toEqual([Gun.I, Gun.T, Gun.JJ, Gun.JJ, Gun.S, Gun.S, Gun.Square]);
     for (const piece of pieces) {
-      const t = riggedBoard(piece, 3);
+      const t = riggedBoard(piece, 0);
       const r = t.step(1, TetrisKey.Drop);
       expect(r).toEqual({ locked: true, upgrade: GUN_FOR_PIECE[piece], piece });
-      expect(t.lines).toBe(4);
+      expect([t.lines, t.progress]).toEqual([1, 0]);
     }
   });
 
-  test("lines add up across clears; only crossing a multiple of four upgrades", () => {
-    const t = riggedBoard(Piece.T, 2);
+  test("four lines at once earn the Quad I-Gun: the I-Gun at double rate, four rounds", () => {
+    const t = tetrisBoard();
+    expect(t.step(1, TetrisKey.Drop)).toEqual({ locked: true, upgrade: Gun.QuadI, piece: Piece.I });
+    expect(t.lines).toBe(4);
+    const [i, quad] = [WEAPONS[Gun.I]!, WEAPONS[Gun.QuadI]!];
+    expect(quad.cooldownTicks).toBe(i.cooldownTicks / 2);
+    expect([i.magazine, quad.magazine]).toEqual([1, 4]);
+    expect({ ...quad, name: i.name, color: i.color, cooldownTicks: i.cooldownTicks, magazine: i.magazine }).toEqual(i);
+  });
+
+  test("a lock that clears nothing gives no gun", () => {
+    const t = TetrisRunner.create(5, 0);
     expect(t.step(1, TetrisKey.Drop)).toEqual({ locked: true, upgrade: -1, piece: 0 });
-    expect(t.lines).toBe(3);
-    const u = riggedBoard(Piece.O, 7);
-    expect(u.step(1, TetrisKey.Drop).upgrade).toBe(Gun.Square);
-    expect(u.lines).toBe(8);
+    expect([t.lines, t.progress]).toEqual([0, 0]);
   });
 
   test("tops out when pieces reach the top", () => {

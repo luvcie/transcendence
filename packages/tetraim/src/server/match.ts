@@ -1,11 +1,15 @@
 import { SPAWNS, type SpawnPoint } from "../arena";
 import {
   COUNTDOWN_TICKS, FRAG_LIMIT, HISTORY_TICKS, KILL_Y, MAX_HP, MAX_INPUT_TOKENS, MAX_QUEUED_INPUTS,
-  MAX_REWIND_TICKS, RESPAWN_TICKS, SNAPSHOT_EVERY, SPAWN_PROTECTION_TICKS, STARVE_TICKS, TICK_RATE,
+  MAX_REWIND_TICKS, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, RESPAWN_TICKS, SNAPSHOT_EVERY, SPAWN_PROTECTION_TICKS, STARVE_TICKS, TICK_RATE,
 } from "../constants";
+import {
+  CRUSHED, DROP_EVERY_TICKS, DROP_FIRST_TICKS, DropField, dropCubes, dropY, pickDrop, SCATTER_PIECES, scatterDrops, type Drop,
+} from "../drops";
+import { TERRAIN_CUBE } from "../arena";
 import type { ArenaPhysics, Hitbox } from "../physics";
 import {
-  cleanName, EndReason, encodeHit, encodeKill, encodePhase, encodeRoster, encodeShot, encodeSnapshot, encodeTetris,
+  cleanName, EndReason, encodeDrops, encodeHit, encodeKill, encodePhase, encodeRoster, encodeShot, encodeSnapshot, encodeTetris,
   encodeUpgrade, encodeWelcome, Msg, type Phase, type PlayerSnapshot,
 } from "../protocol";
 import { VIEW_TICK_SCALE, quantYaw } from "../quant";
@@ -64,8 +68,20 @@ export class Match {
   phaseEnd = 0;
   winner = -1;
   reason: EndReason = EndReason.None;
+  /** Every piece dropped into the arena this match, landed or still falling. */
+  readonly drops: Drop[] = [];
+  private readonly field = new DropField();
+  /** Drops still in the air, with the height each was last placed at. */
+  private readonly falling = new Map<Drop, number>();
+  private nextDropTick = Infinity;
+  private nextDropId = 0;
 
-  constructor(private readonly physics: ArenaPhysics, private readonly roomId: string) {
+  constructor(
+    private readonly physics: ArenaPhysics, private readonly roomId: string,
+    private readonly random: () => number = Math.random,
+    /** Pieces lying around when a match starts. */
+    private readonly scatterCount = SCATTER_PIECES,
+  ) {
     for (let id = 0; id < 2; id++) {
       this.history.set(id, Array.from({ length: HISTORY_TICKS }, () => ({ tick: -1, x: 0, y: 0, z: 0, alive: false })));
     }
@@ -98,6 +114,7 @@ export class Match {
     this.broadcastRoster();
     player.peer.send(Msg.Phase, encodePhase({ phase: this.phase, endTick: this.phaseEnd, winner: this.winner, reason: this.reason }));
     this.syncTetris(player);
+    player.peer.send(Msg.Drops, encodeDrops({ reset: true, drops: this.drops }));
   }
 
   private syncTetris(p: MatchPlayer) {
@@ -156,6 +173,8 @@ export class Match {
   }
 
   private startCountdown() {
+    this.clearDrops();
+    this.scatter();
     for (const p of this.players.values()) {
       this.respawn(p, SPAWNS[p.id]!);
       p.score = 0;
@@ -166,8 +185,8 @@ export class Match {
   }
 
   private respawn(p: MatchPlayer, spawn: SpawnPoint) {
-    // Everyone respawns with the default J-Gun.
-    Object.assign(p.state, spawnState(spawn));
+    // Everyone respawns with the default J-Gun, standing on whatever has piled up there.
+    Object.assign(p.state, spawnState({ ...spawn, y: spawn.y + this.physics.standTop(spawn.x, spawn.z) }));
     p.yaw = quantYaw(spawn.yaw);
     p.pitch = 0;
     p.alive = true;
@@ -207,6 +226,7 @@ export class Match {
     }
 
     if (this.phase === "countdown" && this.tick >= this.phaseEnd) this.startPlaying();
+    this.stepDrops();
     for (const p of this.players.values()) {
       if (!p.alive && this.tick >= p.respawnTick && this.phase !== "ended") this.respawn(p, this.farthestSpawn(p));
       if (p.alive && p.state.y < KILL_Y) this.kill(p, p, 0, false);
@@ -222,6 +242,55 @@ export class Match {
     if (this.tick % SNAPSHOT_EVERY === 0) this.sendSnapshots();
   }
 
+  private clearDrops() {
+    this.drops.length = 0;
+    this.field.reset();
+    this.physics.clearDrops();
+    this.falling.clear();
+    this.nextDropTick = Infinity;
+    this.broadcast(Msg.Drops, encodeDrops({ reset: true, drops: [] }));
+  }
+
+  /** Lays pieces around the arena for a new match, already landed. */
+  private scatter() {
+    const pieces = scatterDrops(this.field, this.random, this.nextDropId, this.tick, SPAWNS, this.scatterCount);
+    this.nextDropId += pieces.length;
+    for (const d of pieces) {
+      this.drops.push(d);
+      this.physics.setDrop(d.id, dropCubes(d, d.landY), TERRAIN_CUBE);
+    }
+    this.broadcast(Msg.Drops, encodeDrops({ reset: false, drops: pieces }));
+  }
+
+  /** Moves falling drops down a row when due, and drops new ones while the match is on. */
+  private stepDrops() {
+    for (const [d, shown] of this.falling) {
+      const y = dropY(d, this.tick);
+      if (y !== shown) {
+        this.falling.set(d, y);
+        const cubes = dropCubes(d, y);
+        for (const p of this.players.values()) {
+          if (p.alive && cubes.some(c => crushes(c, p.state))) this.kill(p, p, CRUSHED, false);
+        }
+        this.physics.setDrop(d.id, cubes, TERRAIN_CUBE);
+      }
+      if (y === d.landY) this.falling.delete(d);
+    }
+    if (this.phase === "playing" && this.tick >= this.nextDropTick) {
+      this.nextDropTick = this.tick + DROP_EVERY_TICKS;
+      const next = pickDrop(this.field, this.random, this.nextDropId++, this.tick);
+      if (next) {
+        // Its landing cells count from now, so drops after it land on top.
+        this.field.place(next);
+        this.drops.push(next);
+        const y = dropY(next, this.tick);
+        this.falling.set(next, y);
+        this.physics.setDrop(next.id, dropCubes(next, y), TERRAIN_CUBE);
+        this.broadcast(Msg.Drops, encodeDrops({ reset: false, drops: [next] }));
+      }
+    }
+  }
+
   private idleInput(p: MatchPlayer): InputCmd {
     p.lastQueued++;
     return { seq: p.lastQueued, buttons: 0, yaw: p.yaw, pitch: p.pitch, tetris: 0, viewTick: 0 };
@@ -229,6 +298,7 @@ export class Match {
 
   private startPlaying() {
     this.setPhase("playing", 0);
+    this.nextDropTick = this.tick + DROP_FIRST_TICKS;
     // Both boards deal the same pieces.
     const seed = (Math.random() * 0x100000000) >>> 0;
     for (const p of this.players.values()) {
@@ -311,11 +381,20 @@ export class Match {
 
   private kill(victim: MatchPlayer, killer: MatchPlayer, weapon: number, head: boolean) {
     victim.alive = false;
+    // Dying loses the gun (respawns get the J-Gun) and the lines toward the next one.
+    if (victim.tetris && victim.tetris.progress > 0) {
+      victim.tetris.progress = 0;
+      this.syncTetris(victim);
+    }
     victim.hp = 0;
     victim.respawnTick = this.tick + RESPAWN_TICKS;
-    if (killer !== victim && this.phase === "playing") killer.score++;
     this.broadcast(Msg.Kill, encodeKill({ killer: killer.id, victim: victim.id, weapon, head }));
-    if (this.phase === "playing" && killer.score >= FRAG_LIMIT) this.setPhase("ended", 0, killer.id, EndReason.Frags);
+    if (this.phase !== "playing") return;
+    // A player who falls out (killer === victim) hands the point to their opponent.
+    const scorer = killer !== victim ? killer : [...this.players.values()].find(p => p !== victim);
+    if (!scorer) return;
+    scorer.score++;
+    if (scorer.score >= FRAG_LIMIT) this.setPhase("ended", 0, scorer.id, EndReason.Frags);
   }
 
   private sendSnapshots() {
@@ -327,4 +406,12 @@ export class Match {
       p.peer.send(Msg.Snapshot, encodeSnapshot({ tick: this.tick, ack: p.ack, phase: this.phase, phaseEnd: this.phaseEnd, players }));
     }
   }
+}
+
+/** Whether a drop cube (minimum corner c) overlaps a player standing at s. */
+function crushes(c: readonly [number, number, number], s: PlayerState): boolean {
+  const e = 1e-6;
+  return s.x + PLAYER_HALF_WIDTH > c[0] + e && s.x - PLAYER_HALF_WIDTH < c[0] + TERRAIN_CUBE - e
+    && s.y + PLAYER_HALF_HEIGHT > c[1] + e && s.y - PLAYER_HALF_HEIGHT < c[1] + TERRAIN_CUBE - e
+    && s.z + PLAYER_HALF_WIDTH > c[2] + e && s.z - PLAYER_HALF_WIDTH < c[2] + TERRAIN_CUBE - e;
 }

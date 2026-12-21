@@ -10,7 +10,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { ARENA, CELL, EYE_OFFSET, PLAYER_HALF_HEIGHT } from "@42tris/tetraim";
+import { ARENA, CELL, EYE_OFFSET, PIECE_COLORS, PIECE_SHAPES, PLAYER_HALF_HEIGHT, WALL_CELLS, type PieceType } from "@42tris/tetraim";
 import { BoxBuilder, hexColor } from "./geometry";
 import type { GunModel } from "./gun-models";
 
@@ -64,7 +64,8 @@ void main(void) {
   float outline = 1.0 - clamp(min(px.x, px.y) - 0.6, 0.0, 1.0);
   float bevel = smoothstep(0.0, 0.08, min(toEdge.x, toEdge.y));
   vec3 col = vColor * tint * shade * mix(0.74, 1.0, bevel);
-  col = mix(col, col * 0.4, outline);
+  // Outlines darken bright cubes and lighten black ones, so both read as blocks.
+  col = mix(col, max(col * 0.4, vec3(0.2)), outline);
   col = mix(col, vec3(1.0), flash);
   float fog = clamp((length(vWorldPos - cameraPosition) - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0);
   gl_FragColor = vec4(mix(col, fogColor, fog * 0.9), 1.0);
@@ -281,6 +282,14 @@ export class TetraimRenderer {
   readonly fx: FxBatch;
   readonly opponent: PlayerModel;
   readonly viewModel: ViewModel;
+  private readonly worldMaterial: ShaderMaterial;
+  /** Every landed drop, merged into one mesh. */
+  private rubble: Mesh | null = null;
+  /** The drops in the air and the marks where they will land. */
+  private falling: Mesh | null = null;
+  private fallingKey = "";
+  /** Rings of the vortex over the arena, each spinning at its own speed. */
+  private readonly vortex: { mesh: Mesh; speed: number }[] = [];
   private scaling = 1;
   private slowTime = 0;
   private fastTime = 0;
@@ -308,7 +317,9 @@ export class TetraimRenderer {
     this.camera = camera;
 
     const worldMaterial = blockMaterial(scene, "arena");
+    this.worldMaterial = worldMaterial;
     this.buildArena(worldMaterial);
+    this.buildVortex(worldMaterial);
 
     this.opponent = this.buildPlayer(guns);
     this.viewModel = this.buildViewModel(guns);
@@ -319,11 +330,21 @@ export class TetraimRenderer {
 
   private buildArena(material: ShaderMaterial) {
     const b = new BoxBuilder();
+    // Every arena box is one cube of a tetromino, outlined as one cell. A face
+    // pressed against a cube of the same size can never be seen, so it's
+    // left out: that removes most of the floor's and walls' triangles.
+    const key = (x: number, y: number, z: number, h: number) => `${x},${y},${z},${h}`;
+    const cubes = new Set(ARENA.map(box => key(box.x, box.y, box.z, box.hx)));
+    const normals = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
     for (const box of ARENA) {
-      const cell = box.kind === "cover" ? 2 : box.kind === "floor" ? 2 : 2;
-      // Steps and low walls get cells sized to themselves so each reads as one block.
-      const small = box.kind === "cover" && Math.min(box.hx, box.hy, box.hz) < 0.8;
-      b.box(box.x, box.y, box.z, box.hx, box.hy, box.hz, hexColor(box.color), small ? Math.max(0.5, Math.min(box.hx, box.hy, box.hz) * 2) : cell);
+      const size = box.hx * 2;
+      let hidden = 0;
+      for (const [face, [nx, ny, nz]] of normals.entries()) {
+        if (cubes.has(key(box.x + nx * size, box.y + ny * size, box.z + nz * size, box.hx))) hidden |= 1 << face;
+      }
+      // Nothing is ever seen from below the floor.
+      if (box.kind === "floor") hidden |= 1 << 3;
+      b.box(box.x, box.y, box.z, box.hx, box.hy, box.hz, hexColor(box.color), size, hidden);
     }
     // Decoration: giant tetrominoes drifting outside the arena (no collision).
     const deco: [number, number, number, number, readonly (readonly [number, number])[], string][] = [
@@ -334,8 +355,9 @@ export class TetraimRenderer {
       [6, 34, 60, 4, [[0, 0], [1, 0], [2, 0], [2, 1]], "#ff9a1f"],
       [-8, 30, -62, 4, [[0, 1], [1, 1], [1, 0], [2, 0]], "#3ddc5a"],
     ];
+    // Lifted clear of the 40 m walls.
     for (const [x, y, z, s, cells, color] of deco) {
-      for (const [cx, cy] of cells) b.box(x + cx * s, y + cy * s, z, s / 2, s / 2, s / 2, hexColor(color), s);
+      for (const [cx, cy] of cells) b.box(x + cx * s, y + 40 + cy * s, z, s / 2, s / 2, s / 2, hexColor(color), s);
     }
     const mesh = meshFrom(this.scene, "arena", b, material);
     // Static: freeze its matrix and skip bounding updates (it's always drawn anyway).
@@ -404,6 +426,129 @@ export class TetraimRenderer {
         return Vector3.TransformCoordinatesToRef(w.muzzle, w.mesh.getWorldMatrix(), tmp);
       },
     };
+  }
+
+  /** Rebuilds the landed drops as one mesh: called only when one lands or the arena resets. */
+  setRubble(pieces: readonly { cubes: readonly (readonly [number, number, number])[]; color: string; size: number }[]) {
+    this.rubble?.dispose();
+    this.rubble = null;
+    if (pieces.length === 0) return;
+    const b = new BoxBuilder();
+    for (const p of pieces) {
+      const h = p.size / 2;
+      for (const [x, y, z] of p.cubes) b.box(x + h, y + h, z + h, h, h, h, hexColor(p.color), p.size);
+    }
+    this.rubble = this.staticMesh("rubble", b);
+  }
+
+  /**
+   * Shows the falling drops at their current rows, with dark marks on the
+   * cells each will land on. `key` changes whenever any of them moves, so the
+   * small mesh is rebuilt once per row, never per frame.
+   */
+  setFalling(key: string, drops: readonly { cubes: readonly (readonly [number, number, number])[]; land: readonly (readonly [number, number, number])[]; color: string; size: number }[]) {
+    if (key === this.fallingKey) return;
+    this.fallingKey = key;
+    this.falling?.dispose();
+    this.falling = null;
+    if (drops.length === 0) return;
+    const b = new BoxBuilder();
+    for (const drop of drops) {
+      const h = drop.size / 2;
+      const color = hexColor(drop.color);
+      for (const [x, y, z] of drop.cubes) b.box(x + h, y + h, z + h, h, h, h, color, drop.size);
+      // A thin plate under every landing cube that isn't resting on another of the piece's own cubes.
+      const dark: [number, number, number] = [color[0] * 0.45, color[1] * 0.45, color[2] * 0.45];
+      for (const [x, y, z] of drop.land) {
+        if (drop.land.some(c => c[0] === x && c[2] === z && c[1] === y - drop.size)) continue;
+        b.box(x + h, y + 0.03, z + h, h * 0.92, 0.03, h * 0.92, dark, 10);
+      }
+    }
+    this.falling = this.staticMesh("falling", b);
+  }
+
+  /**
+   * A swirl of tetrominoes over the arena, a soft roof just above the walls
+   * that the falling pieces seem to come out of. It dips like a funnel in the
+   * middle. Three rings, one mesh each, so the inner ones can spin faster;
+   * in each, three layers of pieces that never touch each other.
+   */
+  private buildVortex(material: ShaderMaterial) {
+    let seed = 1234567;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+    const types = Object.keys(PIECE_SHAPES) as PieceType[];
+    const top = WALL_CELLS * 2;
+    const rings = [
+      { from: 0, to: 9, pieces: 70, speed: 0.55 },
+      { from: 9, to: 18, pieces: 200, speed: 0.32 },
+      { from: 18, to: 30, pieces: 400, speed: 0.16 },
+    ];
+    const s = 1.8;
+    // Three layers, each a cube plus a clear gap apart, so no layer clips into the next.
+    const layers = 4, gap = s + 1;
+    // A cube's footprint reaches this far from its centre whichever way it faces.
+    const reach = (s / 2) * Math.SQRT2;
+    for (const [i, ring] of rings.entries()) {
+      const b = new BoxBuilder();
+      // Cubes placed so far in this ring, by grid cell, to keep pieces from touching.
+      const taken = new Map<string, [number, number, number][]>();
+      const cellOf = (x: number, y: number, z: number) => [Math.floor(x / s), Math.floor(y / s), Math.floor(z / s)];
+      const clear = ([x, y, z]: readonly [number, number, number]) => {
+        const [gx, gy, gz] = cellOf(x, y, z);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+          for (const [ox, oy, oz] of taken.get(`${gx! + dx},${gy! + dy},${gz! + dz}`) ?? []) {
+            // Side by side on the grid is fine; any overlap is not.
+            if (Math.abs(ox - x) < s - 0.01 && Math.abs(oy - y) < s - 0.01 && Math.abs(oz - z) < s - 0.01) return false;
+          }
+        }
+        return true;
+      };
+      for (let p = 0, tries = 0; p < ring.pieces && tries < ring.pieces * 80; tries++) {
+        const type = types[Math.floor(rand() * types.length)]!;
+        // Even over the ring's area, not bunched toward its inner edge.
+        const angle = rand() * Math.PI * 2;
+        const r = Math.sqrt(ring.from ** 2 + rand() * (ring.to ** 2 - ring.from ** 2));
+        // On a grid within the ring, so pieces pack edge to edge like a tetris stack.
+        const [gx, gz] = [Math.round((Math.cos(angle) * r) / s) * s, Math.round((Math.sin(angle) * r) / s) * s];
+        const y = top + 1.5 + r * 0.22 + Math.floor(rand() * layers) * gap;
+        const turn = Math.floor(rand() * 4);
+        const cubes = PIECE_SHAPES[type].map(([cx, cz]) => {
+          const [ox, oz] = [[cx, cz], [-cz, cx], [-cx, -cz], [cz, -cx]][turn]!;
+          return [gx + ox! * s, y, gz + oz! * s] as [number, number, number];
+        });
+        // Rings spin at different speeds, so a piece must stay wholly within its own ring's radii.
+        const inRing = cubes.every(([x, , z]) => {
+          const rc = Math.hypot(x, z);
+          return (ring.from === 0 || rc - reach >= ring.from) && rc + reach <= ring.to;
+        });
+        if (!inRing || !cubes.every(clear)) continue;
+        const color = hexColor(PIECE_COLORS[type]);
+        for (const c of cubes) {
+          const [gx, gy, gz] = cellOf(...c);
+          const key = `${gx},${gy},${gz}`;
+          taken.set(key, [...(taken.get(key) ?? []), c]);
+          b.box(c[0], c[1], c[2], s / 2, s / 2, s / 2, color, s);
+        }
+        p++;
+      }
+      const mesh = meshFrom(this.scene, `vortex${i}`, b, material);
+      mesh.doNotSyncBoundingInfo = true;
+      mesh.alwaysSelectAsActiveMesh = true;
+      mesh.rotation.y = rand() * Math.PI * 2;
+      this.vortex.push({ mesh, speed: ring.speed });
+    }
+  }
+
+  spinVortex(dt: number) {
+    for (const { mesh, speed } of this.vortex) mesh.rotation.y += speed * dt;
+  }
+
+  private staticMesh(name: string, b: BoxBuilder): Mesh {
+    const mesh = meshFrom(this.scene, name, b, this.worldMaterial);
+    mesh.doNotSyncBoundingInfo = true;
+    mesh.freezeWorldMatrix();
+    mesh.alwaysSelectAsActiveMesh = true;
+    return mesh;
   }
 
   setFov(degrees: number) {

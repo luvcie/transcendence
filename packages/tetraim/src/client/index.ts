@@ -43,6 +43,7 @@ export interface RemoteView {
   x: number; y: number; z: number;
   yaw: number; pitch: number;
   alive: boolean;
+  grounded: boolean;
   weapon: number;
 }
 
@@ -51,7 +52,7 @@ interface BufferedSnapshot { tick: number; players: Map<number, PlayerSnapshot> 
 /** Entity interpolation: remote players are drawn between two past snapshots. */
 export class Interpolator {
   private readonly buffer: BufferedSnapshot[] = [];
-  private readonly out: RemoteView = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: false, weapon: 0 };
+  private readonly out: RemoteView = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: false, grounded: false, weapon: 0 };
 
   push(s: Snapshot): void {
     const last = this.buffer[this.buffer.length - 1];
@@ -93,6 +94,7 @@ export class Interpolator {
     o.yaw = ya + dy * f;
     o.pitch = dequantPitch(a.pitch) + (dequantPitch(b.pitch) - dequantPitch(a.pitch)) * f;
     o.alive = f < 0.5 ? a.alive : b.alive;
+    o.grounded = a.grounded && b.grounded;
     o.weapon = f < 0.5 ? a.weapon : b.weapon;
     return o;
   }

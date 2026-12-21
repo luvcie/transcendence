@@ -57,18 +57,33 @@
           </div>
         </details>
 
-        <dl class="controls">
-          <div><dt>Move</dt><dd>WASD</dd></div>
-          <div><dt>Jump</dt><dd>Space</dd></div>
-          <div><dt>Shoot</dt><dd>Left click</dd></div>
-          <div><dt>Reload</dt><dd>R</dd></div>
-          <div><dt>Tetris, anytime</dt><dd>Arrows + Ctrl</dd></div>
-          <div><dt>Tetris, right click held</dt><dd>WASD + Space</dd></div>
-          <div><dt>Move piece</dt><dd>← → / A D</dd></div>
-          <div><dt>Rotate / flip</dt><dd>↓ ↑ / S W</dd></div>
-          <div><dt>Hard drop</dt><dd>Ctrl / Space (right click held)</dd></div>
-          <div><dt>Release mouse</dt><dd>Esc</dd></div>
-        </dl>
+        <section class="upgrades" aria-labelledby="upgrades-title">
+          <h2 id="upgrades-title">Clear lines, get guns</h2>
+          <p>Your tetris board runs in the corner the whole match. <strong>Every line you clear upgrades your gun</strong>, and the piece that cleared it picks which one:</p>
+          <ul class="gun-list">
+            <li><span>I</span> I-Gun: sniper, kills in one hit</li>
+            <li><span>T</span> T-Gun: three-bullet fan</li>
+            <li><span>J / L</span> JJ-Gun: automatic</li>
+            <li><span>S / Z</span> S-Gun: hard-hitting pistol</li>
+            <li><span>O</span> Square-Gun: slow and heavy</li>
+            <li><span>4 lines</span> Quad I-Gun, for clearing four at once: a 4-round sniper</li>
+          </ul>
+          <p class="muted">Dying puts you back on the J-Gun. If your board tops out, you lose the match.</p>
+        </section>
+
+        <section class="controls-block" aria-labelledby="controls-title">
+          <div class="controls-head">
+            <h2 id="controls-title">Controls</h2>
+            <button type="button" class="button small" id="reset-bindings">Reset to defaults</button>
+          </div>
+          <p class="muted">Click a key to change it, then press the new key (Esc cancels).</p>
+          <div class="bindings" id="bindings"></div>
+          <dl class="controls">
+            <div><dt>Shoot</dt><dd>Left click</dd></div>
+            <div><dt>Tetris with the move keys</dt><dd>Hold right click</dd></div>
+            <div><dt>Release mouse</dt><dd>Esc</dd></div>
+          </dl>
+        </section>
       </section>
     </main>
 
@@ -104,6 +119,10 @@
         </div>
         <p class="net-stats" data-stats></p>
         <p class="room-code">Room <span data-room-code></span></p>
+      </div>
+      <div class="aim-hint" id="aim-hint" hidden>
+        <span>Mouse free: the match goes on. Click to aim.</span>
+        <button type="button" class="button" id="aim-leave">Leave</button>
       </div>
       <div id="arena-overlay" class="arena-overlay">
         <div class="overlay-card">

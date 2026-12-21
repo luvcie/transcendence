@@ -2,6 +2,7 @@ import { Packr } from "msgpackr";
 import type { InputCmd, PlayerState } from "./sim";
 import { TETRIS_KEY_MASK, type TetrisSync } from "./tetris";
 import { dequantPos, dequantVel, quantPos, quantVel } from "./quant";
+import { DROP_TYPES, type Cell3, type Drop } from "./drops";
 
 /**
  * Wire protocol. Every gameplay message travels as a Colyseus "bytes" message
@@ -26,6 +27,8 @@ export const Msg = {
   Tetris: 17,
   /** A player cleared enough lines for a new gun. */
   Upgrade: 18,
+  /** Pieces falling into the arena: new ones, or (reset) the whole list. */
+  Drops: 19,
 } as const;
 
 export type Phase = "waiting" | "countdown" | "playing" | "ended";
@@ -45,7 +48,7 @@ export function decodeInput(bytes: Uint8Array): InputCmd | null {
   try { a = unpack<unknown>(bytes); } catch { return null; }
   if (!Array.isArray(a) || a.length !== 6 || !a.every(n => Number.isSafeInteger(n))) return null;
   const [seq, buttons, yaw, pitch, tetris, viewTick] = a as number[];
-  if (seq! < 0 || buttons! < 0 || buttons! > 127 || yaw! < 0 || yaw! > 65535 || Math.abs(pitch!) > 16000
+  if (seq! < 0 || buttons! < 0 || buttons! > 255 || yaw! < 0 || yaw! > 65535 || Math.abs(pitch!) > 16000
     || tetris! < 0 || tetris! > TETRIS_KEY_MASK || viewTick! < 0) return null;
   return { seq: seq!, buttons: buttons!, yaw: yaw!, pitch: pitch!, tetris: tetris!, viewTick: viewTick! };
 }
@@ -72,12 +75,14 @@ export interface Snapshot {
   players: PlayerSnapshot[];
 }
 
-const FLAG_GROUNDED = 1, FLAG_ALIVE = 2;
+const FLAG_GROUNDED = 1, FLAG_ALIVE = 2, FLAG_JUMP_HELD = 4;
+/** The side last kicked off (0–4) sits above the flags. */
+const WALL_SHIFT = 3;
 
 export function encodeSnapshot(s: Snapshot): Uint8Array {
   return pack([s.tick, s.ack, PHASES.indexOf(s.phase), s.phaseEnd, s.players.map(p => [
     p.id, quantPos(p.x), quantPos(p.y), quantPos(p.z), quantVel(p.vx), quantVel(p.vy), quantVel(p.vz),
-    p.yaw, p.pitch, (p.grounded ? FLAG_GROUNDED : 0) | (p.alive ? FLAG_ALIVE : 0),
+    p.yaw, p.pitch, (p.grounded ? FLAG_GROUNDED : 0) | (p.alive ? FLAG_ALIVE : 0) | (p.jumpHeld ? FLAG_JUMP_HELD : 0) | (p.lastWall << WALL_SHIFT),
     p.weapon, p.cooldown, p.hp, p.score, p.protectedTicks, p.ammo, p.reload, p.trigger,
   ])]);
 }
@@ -90,6 +95,7 @@ export function decodeSnapshot(bytes: Uint8Array): Snapshot {
       id: id!, x: dequantPos(x!), y: dequantPos(y!), z: dequantPos(z!),
       vx: dequantVel(vx!), vy: dequantVel(vy!), vz: dequantVel(vz!),
       yaw: yaw!, pitch: pitch!, grounded: (flags! & FLAG_GROUNDED) !== 0, alive: (flags! & FLAG_ALIVE) !== 0,
+      jumpHeld: (flags! & FLAG_JUMP_HELD) !== 0, lastWall: (flags! >> WALL_SHIFT) & 7,
       weapon: weapon!, cooldown: cooldown!, hp: hp!, score: score!, protectedTicks: protectedTicks!,
       ammo: ammo!, reload: reload!, trigger: trigger!,
     })),
@@ -148,16 +154,37 @@ export function decodePhase(b: Uint8Array): PhaseMsg {
 }
 
 export const encodeUpgrade = (m: UpgradeMsg) => pack([m.player, m.weapon, m.piece]);
+export interface DropsMsg { reset: boolean; drops: Drop[] }
+
+const DROP_FIELDS = 6 + 12;
+/** Each drop is 18 small integers: id, type, x, z, start tick, landing height, then 4 × 3 cell offsets. */
+export const encodeDrops = (m: DropsMsg) => pack([m.reset ? 1 : 0, ...m.drops.flatMap(d =>
+  [d.id, d.type, d.x, d.z, d.startTick, d.landY, ...d.cells.flat()])]);
+export function decodeDrops(b: Uint8Array): DropsMsg | null {
+  let v: unknown;
+  try { v = unpack<unknown>(b); } catch { return null; }
+  if (!Array.isArray(v) || (v.length - 1) % DROP_FIELDS !== 0 || !v.every(n => Number.isSafeInteger(n))) return null;
+  const f = v as number[];
+  const drops: Drop[] = [];
+  for (let i = 1; i < f.length; i += DROP_FIELDS) {
+    const cells: Cell3[] = [];
+    for (let c = 0; c < 4; c++) cells.push([f[i + 6 + c * 3]!, f[i + 7 + c * 3]!, f[i + 8 + c * 3]!]);
+    if (f[i + 1]! < 0 || f[i + 1]! >= DROP_TYPES.length || cells.some(c => c.some(n => n < 0 || n > 3))) return null;
+    drops.push({ id: f[i]!, type: f[i + 1]!, x: f[i + 2]!, z: f[i + 3]!, startTick: f[i + 4]!, landY: f[i + 5]!, cells });
+  }
+  return { reset: f[0] === 1, drops };
+}
+
 export function decodeUpgrade(b: Uint8Array): UpgradeMsg {
   const [player, weapon, piece] = unpack<number[]>(b);
   return { player: player!, weapon: weapon!, piece: piece! };
 }
 
 /** The board travels as the engine's own exact save format. */
-export const encodeTetris = (m: TetrisSync) => pack([m.seq, m.held, m.lines, m.state]);
+export const encodeTetris = (m: TetrisSync) => pack([m.seq, m.held, m.lines, m.progress, m.state]);
 export function decodeTetris(b: Uint8Array): TetrisSync {
-  const [seq, held, lines, state] = unpack<[number, number, number, TetrisSync["state"]]>(b);
-  return { seq, held, lines, state };
+  const [seq, held, lines, progress, state] = unpack<[number, number, number, number, TetrisSync["state"]]>(b);
+  return { seq, held, lines, progress, state };
 }
 
 export const MAX_NAME_LENGTH = 16;

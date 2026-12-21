@@ -1,4 +1,5 @@
 export * from "./arena";
+export * from "./drops";
 export * from "./constants";
 export * from "./physics";
 export * from "./protocol";

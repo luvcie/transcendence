@@ -23,6 +23,7 @@ export class TetraimRoom extends Room {
   private physics!: ArenaPhysics;
   private match!: Match;
   private accumulator = 0;
+  private lastError = 0;
 
   static generateCode(): string {
     let code = "";
@@ -70,7 +71,13 @@ export class TetraimRoom extends Room {
     this.accumulator = Math.min(this.accumulator + deltaMs, TICK_MS * MAX_CATCH_UP_TICKS);
     while (this.accumulator >= TICK_MS) {
       this.accumulator -= TICK_MS;
-      this.match.step();
+      try {
+        this.match.step();
+      } catch (error) {
+        // A bug in one tick must not freeze the match for both players: log it (once a second at most) and carry on.
+        const now = Date.now();
+        if (now - this.lastError > 1000) { this.lastError = now; console.error(`tetraim room ${this.roomId}: tick failed`, error); }
+      }
     }
   }
 }

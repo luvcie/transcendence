@@ -1,7 +1,7 @@
 import type RapierModule from "@dimforge/rapier3d-compat";
 import type { Collider, World } from "@dimforge/rapier3d-compat";
 import { ARENA, type ArenaBox } from "./arena";
-import { CELL, HEAD_OFFSET, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from "./constants";
+import { CELL, HEAD_OFFSET, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, WALL_REACH } from "./constants";
 
 export type Rapier = typeof RapierModule;
 
@@ -76,6 +76,9 @@ export class ArenaPhysics {
   readonly world: World;
   private readonly boxes = new Map<number, ArenaBox>();
   private readonly near: ArenaBox[] = [];
+  /** Colliders of the drops, by drop id; their boxes move as the drops fall. */
+  private readonly drops = new Map<number, { collider: Collider; box: { -readonly [K in keyof ArenaBox]: ArenaBox[K] } }[]>();
+  private dirty = false;
   private readonly ray: InstanceType<Rapier["Ray"]>;
   private readonly result: MoveResult = { x: 0, y: 0, z: 0, grounded: false, hitCeiling: false };
 
@@ -108,6 +111,89 @@ export class ArenaPhysics {
     };
   }
 
+  /**
+   * Places a falling or landed drop's cubes (minimum corners, `size` metres)
+   * as arena geometry, creating them the first time.
+   */
+  setDrop(id: number, cubes: readonly (readonly [number, number, number])[], size: number): void {
+    let entry = this.drops.get(id);
+    if (!entry) {
+      entry = cubes.map(() => {
+        const h = size / 2;
+        const box = { x: 0, y: 0, z: 0, hx: h, hy: h, hz: h, color: "", kind: "cover" as const, piece: -1 };
+        const collider = this.world.createCollider(this.rapier.ColliderDesc.cuboid(h, h, h).setCollisionGroups(STATIC));
+        this.boxes.set(collider.handle, box);
+        return { collider, box };
+      });
+      this.drops.set(id, entry);
+    }
+    for (const [i, [x, y, z]] of cubes.entries()) {
+      const { collider, box } = entry[i]!;
+      if (box.x === x + box.hx && box.y === y + box.hy && box.z === z + box.hz) continue;
+      box.x = x + box.hx; box.y = y + box.hy; box.z = z + box.hz;
+      collider.setTranslation({ x: box.x, y: box.y, z: box.z });
+      this.dirty = true;
+    }
+  }
+
+  /** Removes every drop, back to the bare arena. */
+  clearDrops(): void {
+    for (const entry of this.drops.values()) {
+      for (const { collider } of entry) {
+        this.boxes.delete(collider.handle);
+        this.world.removeCollider(collider, false);
+      }
+    }
+    if (this.drops.size > 0) this.dirty = true;
+    this.drops.clear();
+  }
+
+  /** Brings Rapier's broad phase up to date after drops moved; queries need it. */
+  private refresh(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.world.step();
+  }
+
+  /** Height of the highest arena surface under a player standing at (x, z): 0 on the bare floor. */
+  standTop(x: number, z: number): number {
+    this.refresh();
+    let top = 0;
+    this.world.collidersWithAabbIntersectingAabb(
+      { x, y: 50, z }, { x: PLAYER_HALF_WIDTH, y: 49.99, z: PLAYER_HALF_WIDTH },
+      collider => {
+        const box = this.boxes.get(collider.handle);
+        if (box) top = Math.max(top, box.y + box.hy);
+        return true;
+      },
+    );
+    return top;
+  }
+
+  /**
+   * The side of the nearest wall within WALL_REACH of a player at (x, y, z):
+   * 1 a wall on the -x side, 2 on +x, 3 on -z, 4 on +z; 0 if none. Only
+   * boxes beside the player count, not the floor under their feet.
+   */
+  wallSide(x: number, y: number, z: number): number {
+    const boxes = this.gather([x, y, z], 0, 0, 0);
+    let best = 0, bestGap = WALL_REACH;
+    const lo = y - HALF[1] + 0.3, hi = y + HALF[1];
+    for (const b of boxes) {
+      if (boxMax(b, 1) <= lo || boxMin(b, 1) >= hi) continue;
+      for (const axis of [0, 2] as const) {
+        const other = axis === 0 ? 2 : 0;
+        const p = axis === 0 ? x : z, q = axis === 0 ? z : x;
+        if (!(q + HALF[other] > boxMin(b, other) + SKIN && q - HALF[other] < boxMax(b, other) - SKIN)) continue;
+        const below = p - HALF[axis] - boxMax(b, axis);
+        const above = boxMin(b, axis) - (p + HALF[axis]);
+        if (below >= -TOL && below < bestGap) { bestGap = below; best = axis === 0 ? 1 : 3; }
+        if (above >= -TOL && above < bestGap) { bestGap = above; best = axis === 0 ? 2 : 4; }
+      }
+    }
+    return best;
+  }
+
   removeHitbox(hitbox: Hitbox): void {
     this.world.removeCollider(hitbox.body, false);
     this.world.removeCollider(hitbox.head, false);
@@ -115,6 +201,7 @@ export class ArenaPhysics {
 
   /** Collects the arena boxes that a move of (dx, dy, dz) from p could touch. */
   private gather(p: Vec3, dx: number, dy: number, dz: number): ArenaBox[] {
+    this.refresh();
     const near = this.near;
     near.length = 0;
     const margin = STEP_HEIGHT + SNAP_DOWN + TOL;
@@ -201,6 +288,7 @@ export class ArenaPhysics {
 
   /** Distance along a unit ray to the arena, or maxDistance if nothing is hit. */
   rayToWorld(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number): number {
+    this.refresh();
     this.ray.origin = { x: ox, y: oy, z: oz };
     this.ray.dir = { x: dx, y: dy, z: dz };
     const hit = this.world.castRay(this.ray, maxDistance, true, undefined, STATIC_ONLY);

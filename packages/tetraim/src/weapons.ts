@@ -31,7 +31,7 @@ export interface WeaponDef {
 
 const RELOAD = Math.round(TICK_RATE * 1.5);
 
-export const Gun = { J: 0, T: 1, JJ: 2, S: 3, Square: 4, I: 5 } as const;
+export const Gun = { J: 0, T: 1, JJ: 2, S: 3, Square: 4, I: 5, QuadI: 6 } as const;
 
 /** Indexed by Gun. The J-Gun is everyone's default, and what they respawn with. */
 export const WEAPONS: readonly WeaponDef[] = [
@@ -68,7 +68,14 @@ export const WEAPONS: readonly WeaponDef[] = [
   {
     name: "I-Gun", cells: [[0, 0], [1, 0], [2, 0], [3, 0]], color: "#22d3ee", model: "I-Gun.glb",
     damage: MAX_HP, headDamage: MAX_HP, cooldownTicks: 30, automatic: false,
-    magazine: 1, ammoPerShot: 1, reloadTicks: RELOAD + TICK_RATE,
+    magazine: 1, ammoPerShot: 1, reloadTicks: 2 * (RELOAD + TICK_RATE),
+    pellets: 1, fan: 0, spread: 0, bloomAfterTicks: 0, range: 300,
+  },
+  // The reward for a tetris (4 lines at once): the I-Gun firing twice as fast, 4 rounds.
+  {
+    name: "Quad I-Gun", cells: [[0, 0], [1, 0], [2, 0], [3, 0]], color: "#a5f3fc", model: "I-Gun.glb",
+    damage: MAX_HP, headDamage: MAX_HP, cooldownTicks: 15, automatic: false,
+    magazine: 4, ammoPerShot: 1, reloadTicks: 2 * (RELOAD + TICK_RATE),
     pellets: 1, fan: 0, spread: 0, bloomAfterTicks: 0, range: 300,
   },
 ];
@@ -76,7 +83,7 @@ export const WEAPONS: readonly WeaponDef[] = [
 /**
  * The gun a player gets when a piece brings their cleared lines to a multiple
  * of LINES_PER_UPGRADE. Mirror pieces share a gun: J and L give the JJ-Gun,
- * S and Z the S-Gun.
+ * S and Z the S-Gun. Clearing four lines at once gives the Quad I-Gun instead.
  */
 export const GUN_FOR_PIECE: Readonly<Record<PieceId, number>> = {
   [Piece.I]: Gun.I,

@@ -1,6 +1,7 @@
 import "../ui/theme.css";
 import "./tetraim.css";
 import { ArenaPhysics, cleanName, EndReason, FRAG_LIMIT, loadRapier, type Phase } from "@42tris/tetraim";
+import { ACTIONS, DEFAULT_BINDINGS, keyName, keysLabel, normalizeBindings, rebind, type Action, type Bindings } from "./bindings";
 import type { JoinMode } from "./net";
 
 /**
@@ -8,15 +9,15 @@ import type { JoinMode } from "./net";
  * Rapier and the Colyseus client are fetched only when a match is joined.
  */
 
-interface ArenaSettings { sensitivity: number; fov: number; volume: number; antialias: boolean; name: string }
+interface ArenaSettings { sensitivity: number; fov: number; volume: number; antialias: boolean; name: string; bindings: Bindings }
 const STORAGE_KEY = "42tris.tetraim.settings";
-const DEFAULTS: ArenaSettings = { sensitivity: 1, fov: 100, volume: 0.5, antialias: true, name: "" };
+const DEFAULTS: ArenaSettings = { sensitivity: 1, fov: 100, volume: 0.5, antialias: true, name: "", bindings: DEFAULT_BINDINGS };
 
 function loadSettings(): ArenaSettings {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Partial<ArenaSettings>;
-    return { ...DEFAULTS, ...raw };
-  } catch { return { ...DEFAULTS }; }
+    return { ...DEFAULTS, ...raw, bindings: normalizeBindings(raw.bindings) };
+  } catch { return { ...DEFAULTS, bindings: normalizeBindings(null) }; }
 }
 
 function saveSettings(s: ArenaSettings) {
@@ -62,6 +63,75 @@ bindRange("volume", "volume", v => `${Math.round(v * 100)}%`);
 const aa = $<HTMLInputElement>("#antialias");
 aa.checked = settings.antialias;
 aa.addEventListener("change", () => { settings.antialias = aa.checked; saveSettings(settings); });
+
+// Rebinding: each action's keys are a button; click it, then press the new key.
+const bindingsList = $<HTMLElement>("#bindings");
+let listening: { action: Action; button: HTMLButtonElement } | null = null;
+
+function renderBindings() {
+  bindingsList.replaceChildren();
+  let group = "";
+  for (const { action, label, group: g } of ACTIONS) {
+    if (g !== group) {
+      group = g;
+      const h = document.createElement("h3");
+      h.textContent = g === "Move" ? "Moving" : "Tetris (works any time)";
+      bindingsList.append(h);
+    }
+    const row = document.createElement("div");
+    row.className = "binding";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "key";
+    button.textContent = keysLabel(settings.bindings, action);
+    button.setAttribute("aria-label", `${label}: ${button.textContent}. Click to change.`);
+    button.addEventListener("click", () => {
+      if (listening) renderBindings();
+      listening = { action, button: bindingsList.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)! };
+      listening.button.textContent = "Press a key…";
+      listening.button.dataset.listening = "";
+    });
+    button.dataset.action = action;
+    row.append(name, button);
+    bindingsList.append(row);
+  }
+  tetrisHint.textContent = tetrisHintText(settings.bindings);
+}
+
+function tetrisHintText(b: Bindings): string {
+  const first = (a: Action) => (b[a][0] ? keyName(b[a][0]) : "?");
+  return `${first("pieceLeft")} ${first("pieceRight")} ${first("rotate")} ${first("softDrop")} + ${first("hardDrop")}, or hold right click`;
+}
+
+// Capture the next key while a binding button is listening, before anything else sees it.
+document.addEventListener("keydown", e => {
+  if (!listening) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.code !== "Escape") {
+    settings.bindings = rebind(settings.bindings, listening.action, e.code);
+    saveSettings(settings);
+    session?.applySettings();
+  }
+  const action = listening.action;
+  listening = null;
+  renderBindings();
+  bindingsList.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.focus();
+}, true);
+document.addEventListener("click", e => {
+  // Clicking anywhere but a key button cancels.
+  if (listening && !(e.target as HTMLElement).closest(".key")) { listening = null; renderBindings(); }
+});
+$<HTMLButtonElement>("#reset-bindings").addEventListener("click", () => {
+  settings.bindings = normalizeBindings(null);
+  saveSettings(settings);
+  session?.applySettings();
+  renderBindings();
+});
+const tetrisHint = arena.querySelector<HTMLElement>(".tetris-hint")!;
+renderBindings();
 
 interface Session {
   applySettings(): void;
@@ -120,14 +190,21 @@ async function startSession(mode: JoinMode) {
     let myId = -1;
     let reason: EndReason = EndReason.None;
 
+    const aimHint = arena.querySelector<HTMLElement>("#aim-hint")!;
+    cleanup.push(() => { aimHint.hidden = true; });
+    aimHint.querySelector<HTMLButtonElement>("#aim-leave")!.onclick = () => { void teardown(""); };
+    // There's no pause: with the mouse free mid-match, the game runs on and
+    // only a small hint shows. The full card is for waiting and the end.
     const showOverlay = () => {
-      if (input.locked) { overlay.hidden = true; return; }
-      overlay.hidden = false;
+      const card = !input.locked && (phase === "waiting" || phase === "ended");
+      overlay.hidden = !card;
+      aimHint.hidden = input.locked || card;
+      if (!card) return;
       const over = phase === "ended";
-      overlayTitle.textContent = over ? (winner === myId ? "Victory!" : "Defeat") : "Paused";
+      overlayTitle.textContent = over ? (winner === myId ? "Victory!" : "Defeat") : "Waiting for an opponent";
       const why = reason === EndReason.TopOut ? (winner === myId ? "Your opponent's board topped out." : "Your board topped out.")
         : reason === EndReason.Frags ? `First to ${FRAG_LIMIT} frags.` : "";
-      overlayText.textContent = over ? `${why} Run it back?` : "Click Play to capture the mouse. Esc releases it.";
+      overlayText.textContent = over ? `${why} Run it back?` : "Share the invite link, or wait for a quick-match player. Click Play to capture the mouse; Esc frees it, and the match never pauses.";
       playButton.textContent = over ? "Look around" : "Play";
       rematchButton.hidden = !over;
       copyButton.hidden = phase !== "waiting";
@@ -147,6 +224,7 @@ async function startSession(mode: JoinMode) {
     cleanup.push(() => game.dispose());
     const applySettings = () => {
       input.sensitivity = 0.0022 * settings.sensitivity;
+      input.bindings = settings.bindings;
       renderer.setFov(settings.fov);
       audio.volume = settings.volume;
     };
@@ -170,6 +248,7 @@ async function startSession(mode: JoinMode) {
 
     playButton.onclick = () => { void input.lock(); };
     canvas.onclick = () => { if (!input.locked) void input.lock(); };
+    aimHint.onclick = e => { if (e.target === aimHint || (e.target as HTMLElement).tagName === "SPAN") void input.lock(); };
     rematchButton.onclick = () => { rematchButton.disabled = true; game.rematch(); overlayText.textContent = "Waiting for your opponent to accept…"; };
     leaveButton.onclick = () => { void teardown(""); };
     copyButton.textContent = "Copy invite link";

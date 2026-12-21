@@ -1,20 +1,24 @@
 import { Game, Input, type GameState, type PieceId } from "@42tris/core";
 import { TICK_MS } from "./constants";
-import { GUN_FOR_PIECE } from "./weapons";
+import { Gun, GUN_FOR_PIECE } from "./weapons";
 
 /**
- * Tetris keys carried by every input. Left and Right are held keys; the others
- * mean "pressed since the previous input".
+ * Tetris keys carried by every input. Left, Right and SoftDrop are held keys;
+ * Rotate and Drop (hard drop) mean "pressed since the previous input".
  */
-export const TetrisKey = { Left: 1, Right: 2, Rotate: 4, Flip: 8, Drop: 16 } as const;
+export const TetrisKey = { Left: 1, Right: 2, Rotate: 4, SoftDrop: 8, Drop: 16 } as const;
 export const TETRIS_KEY_MASK = 31;
-const HELD_KEYS = TetrisKey.Left | TetrisKey.Right;
+const HELD_KEYS = TetrisKey.Left | TetrisKey.Right | TetrisKey.SoftDrop;
 
 /** 1.5 rows per second: the board is a side task, but one that never stops. */
 export const TETRIS_GRAVITY_MS = 1000 / 1.5;
 export const TETRIS_PREVIEWS = 3;
-/** Every this many cleared lines, the piece that cleared the last of them picks a new gun. */
-export const LINES_PER_UPGRADE = 4;
+/**
+ * Every this many cleared lines, the piece that cleared the last of them picks
+ * a new gun: at 1, every clear does. Progress toward the next one (at more
+ * than 1) is lost on death, and so is the gun.
+ */
+export const LINES_PER_UPGRADE = 1;
 
 export interface TetrisStep {
   /** A piece locked this step. */
@@ -30,7 +34,10 @@ export interface TetrisSync {
   /** The last input applied. */
   seq: number;
   held: number;
+  /** Lines cleared this match. */
   lines: number;
+  /** Lines cleared toward the next gun; reset on death. */
+  progress: number;
   state: GameState;
 }
 
@@ -43,21 +50,23 @@ export interface TetrisSync {
 export class TetrisRunner {
   private readonly result: TetrisStep = { locked: false, upgrade: -1, piece: 0 };
 
-  private constructor(readonly game: Game, public held: number, public lines: number, public seq: number) {}
+  private constructor(
+    readonly game: Game, public held: number, public lines: number, public progress: number, public seq: number,
+  ) {}
 
   /** A new board whose clock starts after input `seq`. */
   static create(seed: number, seq: number): TetrisRunner {
     const game = new Game(seed >>> 0, TETRIS_GRAVITY_MS, TETRIS_PREVIEWS);
     game.tick(seq * TICK_MS);
-    return new TetrisRunner(game, 0, 0, seq);
+    return new TetrisRunner(game, 0, 0, 0, seq);
   }
 
   static fromSync(sync: TetrisSync): TetrisRunner {
-    return new TetrisRunner(Game.fromState(sync.state, null), sync.held, sync.lines, sync.seq);
+    return new TetrisRunner(Game.fromState(sync.state, null), sync.held, sync.lines, sync.progress, sync.seq);
   }
 
   sync(): TetrisSync {
-    return { seq: this.seq, held: this.held, lines: this.lines, state: this.game.saveState() };
+    return { seq: this.seq, held: this.held, lines: this.lines, progress: this.progress, state: this.game.saveState() };
   }
 
   get topOut(): boolean { return this.game.topOut; }
@@ -74,18 +83,22 @@ export class TetrisRunner {
     const changed = (keys ^ this.held) & HELD_KEYS;
     if (changed & TetrisKey.Left) g.apply(keys & TetrisKey.Left ? Input.LeftDown : Input.LeftUp, now);
     if (changed & TetrisKey.Right) g.apply(keys & TetrisKey.Right ? Input.RightDown : Input.RightUp, now);
+    // Soft drop speeds the fall up while held; it never locks the piece by itself.
+    if (changed & TetrisKey.SoftDrop) g.apply(keys & TetrisKey.SoftDrop ? Input.SoftDropDown : Input.SoftDropUp, now);
     this.held = keys & HELD_KEYS;
     if (keys & TetrisKey.Rotate) g.apply(Input.RotateCw, now);
-    if (keys & TetrisKey.Flip) g.apply(Input.Rotate180, now);
     if (keys & TetrisKey.Drop) g.apply(Input.HardDrop, now);
     g.tick(now);
     for (const event of g.drainEvents()) {
       if (event.type !== "lock") continue;
       r.locked = true;
-      const before = this.lines;
       this.lines += event.rows.length;
-      if (Math.floor(this.lines / LINES_PER_UPGRADE) > Math.floor(before / LINES_PER_UPGRADE)) {
-        r.upgrade = GUN_FOR_PIECE[event.piece];
+      this.progress += event.rows.length;
+      // Lines past the target carry over toward the next gun.
+      if (this.progress >= LINES_PER_UPGRADE) {
+        this.progress %= LINES_PER_UPGRADE;
+        // A tetris, four lines at once (only an I can), earns the Quad I-Gun.
+        r.upgrade = event.rows.length === 4 ? Gun.QuadI : GUN_FOR_PIECE[event.piece];
         r.piece = event.piece;
       }
     }

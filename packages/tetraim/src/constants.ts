@@ -32,15 +32,29 @@ export const HEAD_OFFSET = CELL;
 export const MOVE_SPEED = 7.5;
 export const GROUND_ACCEL = 70;
 export const AIR_ACCEL = 18;
-export const GRAVITY = 22;
-export const JUMP_SPEED = 7.4;
+export const GRAVITY = 30;
+/** Peaks about 2.45 m up: enough to get onto one 2 m terrain cube. */
+export const JUMP_SPEED = 12.1;
 export const MAX_FALL_SPEED = 40;
-export const KILL_Y = -30;
+/** Holding Shift runs at this times MOVE_SPEED. */
+export const SPRINT_FACTOR = 2;
+/**
+ * Pressing jump in the air against a wall kicks off it: this fast up, and at
+ * least this fast away from the wall. Not off the same side twice in a row
+ * before landing, so a wall can't be climbed.
+ */
+export const WALL_JUMP_SPEED = 10.5;
+export const WALL_KICK_SPEED = 9;
+/** How close a wall must be, in metres, to kick off it. */
+export const WALL_REACH = 0.3;
+/** Falling below this (out through a gap in the walls) kills: about a second after leaving the floor. */
+export const KILL_Y = -12;
 
 /** Damage is counted in small integers: a J-Gun body shot takes 1 of 10. */
 export const MAX_HP = 10;
 export const FRAG_LIMIT = 10;
-export const RESPAWN_TICKS = 2 * TICK_RATE;
+/** A killed player waits 5 s before coming back. */
+export const RESPAWN_TICKS = 5 * TICK_RATE;
 export const COUNTDOWN_TICKS = 3 * TICK_RATE;
 export const SPAWN_PROTECTION_TICKS = TICK_RATE;
 
@@ -55,4 +69,5 @@ export const Button = {
   Jump: 16,
   Fire: 32,
   Reload: 64,
+  Sprint: 128,
 } as const;

@@ -4,12 +4,12 @@ import { LINES_PER_UPGRADE, type TetrisRunner } from "@42tris/tetraim";
 /** The site's piece colours, indexed by piece id (see tile-renderer.ts). */
 const COLORS = ["", "#ef4444", "#f97316", "#eab308", "#22c55e", "#22d3ee", "#3b82f6", "#a855f7", "#6b7280"];
 
-const CELL = 14;
+const CELL = 13;
 const COLS = 10;
 /** Rows drawn: the 20 visible ones plus the two spawn rows above, shown dimmed. */
 const FIRST_ROW = SPAWN_Y;
 const DRAWN_ROWS = ROWS - FIRST_ROW;
-const PREVIEW_CELL = 9;
+const PREVIEW_CELL = 8;
 const SIDE = 4 * PREVIEW_CELL + 12;
 
 /**
@@ -81,9 +81,9 @@ export class TetrisPanel {
       }
     }
 
-    const toNext = LINES_PER_UPGRADE - (runner.lines % LINES_PER_UPGRADE);
+    const toNext = LINES_PER_UPGRADE - runner.progress;
     this.lines.textContent = g.topOut ? "Topped out"
-      : `${runner.lines} lines · ${toNext} more for a new gun`;
+      : `${runner.lines} lines · ${toNext === 1 ? "clear a line" : `${toNext} more`} for a new gun`;
   }
 
   private mino(x: number, y: number, color: string, alpha: number) {

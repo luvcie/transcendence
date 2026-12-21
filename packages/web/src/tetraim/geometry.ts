@@ -13,7 +13,11 @@ export class BoxBuilder {
   private readonly colors: number[] = [];
   private readonly indices: number[] = [];
 
-  box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, color: readonly [number, number, number], cell = 1): this {
+  /**
+   * `hidden` skips faces nobody can see, one bit per face in the order
+   * +x, -x, +y, -y, +z, -z.
+   */
+  box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, color: readonly [number, number, number], cell = 1, hidden = 0): this {
     const faces: [number, number, number, number, number, number, number, number, number][] = [
       // normal,        u axis,        v axis
       [1, 0, 0, 0, 0, -1, 0, 1, 0],
@@ -24,7 +28,8 @@ export class BoxBuilder {
       [0, 0, -1, -1, 0, 0, 0, 1, 0],
     ];
     const h = [hx, hy, hz];
-    for (const [nx, ny, nz, ux, uy, uz, vx, vy, vz] of faces) {
+    for (const [face, [nx, ny, nz, ux, uy, uz, vx, vy, vz]] of faces.entries()) {
+      if (hidden & (1 << face)) continue;
       const base = this.positions.length / 3;
       const n = [nx, ny, nz], u = [ux, uy, uz], v = [vx, vy, vz];
       // Extents of the face along u and v.

@@ -161,13 +161,20 @@ export function parseGun(glb: ArrayBuffer): GunModel {
   };
 }
 
-/** Fetches and parses every gun, in WEAPONS order. */
+/** Fetches and parses every gun, in WEAPONS order; guns sharing a model load it once. */
 export async function loadGuns(): Promise<GunModel[]> {
-  return Promise.all(WEAPONS.map(async w => {
-    const url = URLS[w.model];
-    if (!url) throw new Error(`No model for ${w.name}`);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Couldn't load ${w.model}: ${response.status}`);
-    return parseGun(await response.arrayBuffer());
+  const byFile = new Map<string, Promise<GunModel>>();
+  return Promise.all(WEAPONS.map(w => {
+    let model = byFile.get(w.model);
+    if (!model) {
+      const url = URLS[w.model];
+      if (!url) throw new Error(`No model for ${w.name}`);
+      model = fetch(url).then(async response => {
+        if (!response.ok) throw new Error(`Couldn't load ${w.model}: ${response.status}`);
+        return parseGun(await response.arrayBuffer());
+      });
+      byFile.set(w.model, model);
+    }
+    return model;
   }));
 }

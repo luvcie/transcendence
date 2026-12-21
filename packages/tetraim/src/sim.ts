@@ -1,6 +1,7 @@
 import type { SpawnPoint } from "./arena";
 import {
   AIR_ACCEL, Button, DT, EYE_OFFSET, GRAVITY, GROUND_ACCEL, JUMP_SPEED, MAX_FALL_SPEED, MOVE_SPEED,
+  SPRINT_FACTOR, WALL_JUMP_SPEED, WALL_KICK_SPEED,
 } from "./constants";
 import type { ArenaPhysics, Hitbox } from "./physics";
 import { dequantPitch, dequantYaw, quantPitch, quantYaw, snapPos, snapVel } from "./quant";
@@ -19,6 +20,10 @@ export interface PlayerState {
   reload: number;
   /** How many ticks in a row the fire button has been held. */
   trigger: number;
+  /** Jump was held last tick: a wall jump needs a fresh press. */
+  jumpHeld: boolean;
+  /** The WallSide last kicked off since landing, or 0. */
+  lastWall: number;
 }
 
 /**
@@ -40,7 +45,7 @@ export interface InputCmd {
 export function spawnState(spawn: SpawnPoint): PlayerState {
   return {
     x: snapPos(spawn.x), y: snapPos(spawn.y), z: snapPos(spawn.z), vx: 0, vy: 0, vz: 0, grounded: false,
-    weapon: 0, cooldown: 0, ammo: WEAPONS[0]!.magazine, reload: 0, trigger: 0,
+    weapon: 0, cooldown: 0, ammo: WEAPONS[0]!.magazine, reload: 0, trigger: 0, jumpHeld: false, lastWall: 0,
   };
 }
 
@@ -57,8 +62,12 @@ export function copyState(from: PlayerState, to: PlayerState): PlayerState {
   to.vx = from.vx; to.vy = from.vy; to.vz = from.vz;
   to.grounded = from.grounded; to.weapon = from.weapon; to.cooldown = from.cooldown;
   to.ammo = from.ammo; to.reload = from.reload; to.trigger = from.trigger;
+  to.jumpHeld = from.jumpHeld; to.lastWall = from.lastWall;
   return to;
 }
+
+/** The way to kick off each WallSide (see ArenaPhysics.wallSide). */
+const WALL_NORMALS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 
 function approach(current: number, target: number, maxDelta: number): number {
   const d = target - current;
@@ -86,7 +95,8 @@ export function stepPlayer(physics: ArenaPhysics, s: PlayerState, cmd: InputCmd,
   let wx = sin * forward + cos * strafe;
   let wz = cos * forward - sin * strafe;
   const len = Math.hypot(wx, wz);
-  if (len > 0) { wx = (wx / len) * MOVE_SPEED; wz = (wz / len) * MOVE_SPEED; }
+  const speed = b & Button.Sprint ? MOVE_SPEED * SPRINT_FACTOR : MOVE_SPEED;
+  if (len > 0) { wx = (wx / len) * speed; wz = (wz / len) * speed; }
 
   // Accelerate the horizontal velocity towards the wished velocity as a vector,
   // so diagonal changes are as fast as straight ones.
@@ -96,8 +106,23 @@ export function stepPlayer(physics: ArenaPhysics, s: PlayerState, cmd: InputCmd,
   if (dlen <= accel) { s.vx = wx; s.vz = wz; }
   else { s.vx += (ddx / dlen) * accel; s.vz += (ddz / dlen) * accel; }
 
-  if (s.grounded && b & Button.Jump) s.vy = JUMP_SPEED;
-  else s.vy = approach(s.vy, -MAX_FALL_SPEED, GRAVITY * DT);
+  const jump = (b & Button.Jump) !== 0;
+  const pressed = jump && !s.jumpHeld;
+  s.jumpHeld = jump;
+  if (s.grounded) s.lastWall = 0;
+  if (s.grounded && jump) s.vy = JUMP_SPEED;
+  else {
+    s.vy = approach(s.vy, -MAX_FALL_SPEED, GRAVITY * DT);
+    const side = pressed ? physics.wallSide(s.x, s.y, s.z) : 0;
+    if (side !== 0 && side !== s.lastWall) {
+      // Kick off: up, and away from the wall at least WALL_KICK_SPEED.
+      const [nx, nz] = WALL_NORMALS[side]!;
+      s.lastWall = side;
+      s.vy = WALL_JUMP_SPEED;
+      const away = s.vx * nx + s.vz * nz;
+      if (away < WALL_KICK_SPEED) { s.vx += (WALL_KICK_SPEED - away) * nx; s.vz += (WALL_KICK_SPEED - away) * nz; }
+    }
+  }
 
   const wx2 = s.vx * DT, wz2 = s.vz * DT;
   const m = physics.move(s.x, s.y, s.z, wx2, s.vy * DT, wz2, s.grounded);

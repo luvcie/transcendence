@@ -1,22 +1,5 @@
-import { Button, MAX_PITCH, TetrisKey } from "@42tris/tetraim";
-
-const MOVE_KEYS: Record<string, number> = {
-  KeyW: Button.Forward, KeyS: Button.Back, KeyA: Button.Left, KeyD: Button.Right,
-  Space: Button.Jump,
-  KeyR: Button.Reload,
-};
-
-/** While the right mouse button is held, these keys play tetris instead of moving. */
-const TETRIS_HELD: Record<string, number> = { KeyA: TetrisKey.Left, KeyD: TetrisKey.Right };
-const TETRIS_PRESS: Record<string, number> = { KeyS: TetrisKey.Rotate, KeyW: TetrisKey.Flip, Space: TetrisKey.Drop };
-/**
- * The arrow keys, laid out like WASD, and both Ctrl keys (hard drop) always
- * play tetris, so you can move and stack at once.
- */
-const ARROW_HELD: Record<string, number> = { ArrowLeft: TetrisKey.Left, ArrowRight: TetrisKey.Right };
-const ARROW_PRESS: Record<string, number> = {
-  ArrowDown: TetrisKey.Rotate, ArrowUp: TetrisKey.Flip, ControlLeft: TetrisKey.Drop, ControlRight: TetrisKey.Drop,
-};
+import { Button, MAX_PITCH } from "@42tris/tetraim";
+import { DEFAULT_BINDINGS, keyMaps, type Bindings, type KeyMaps } from "./bindings";
 
 /**
  * Keyboard and mouse state for the arena. Mouse look updates yaw/pitch on
@@ -45,6 +28,16 @@ export class ArenaInput {
   /** Mouse movement is ignored until then: browsers can report a bogus jump right after locking. */
   private settleUntil = 0;
   onLockChange: (locked: boolean) => void = () => {};
+  /** Keyboard input is read while true, locked or not. */
+  active = true;
+
+  /** The current key tables; rebuilt when bindings change. */
+  private maps: KeyMaps = keyMaps(DEFAULT_BINDINGS);
+
+  set bindings(b: Bindings) {
+    this.maps = keyMaps(b);
+    this.release();
+  }
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const doc = canvas.ownerDocument;
@@ -53,13 +46,19 @@ export class ArenaInput {
       this.disposers.push(() => doc.removeEventListener(type, fn));
     };
     on("keydown", e => {
-      if (!this.locked) return;
-      if (MOVE_KEYS[e.code] || TETRIS_PRESS[e.code] || ARROW_HELD[e.code] || ARROW_PRESS[e.code]) e.preventDefault();
+      // Keys keep working with the mouse free (there's no pause), but never
+      // while typing in a field or after the match is left.
+      if (!this.active) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const m = this.maps;
+      if (m.move[e.code] || m.tetrisPress[e.code] || m.pieceHeld[e.code] || m.piecePress[e.code]) e.preventDefault();
       if (e.repeat) return;
       this.held.add(e.code);
-      this.presses |= ARROW_PRESS[e.code] ?? 0;
-      if (this.tetrisHeld) this.presses |= TETRIS_PRESS[e.code] ?? 0;
-      else this.tapped |= MOVE_KEYS[e.code] ?? 0;
+      // Held keys count for at least one tick, so a very quick tap still moves the piece.
+      this.presses |= (m.piecePress[e.code] ?? 0) | (m.pieceHeld[e.code] ?? 0);
+      if (this.tetrisHeld) this.presses |= (m.tetrisPress[e.code] ?? 0) | (m.tetrisHeld[e.code] ?? 0);
+      else this.tapped |= m.move[e.code] ?? 0;
     });
     on("keyup", e => { this.held.delete(e.code); });
     on("mousemove", e => {
@@ -102,7 +101,7 @@ export class ArenaInput {
 
   /** Whether the keyboard is driving the tetris board: right mouse button or an arrow key held. */
   get playingTetris(): boolean {
-    return this.tetrisHeld || [...this.held].some(code => ARROW_HELD[code] || ARROW_PRESS[code]);
+    return this.tetrisHeld || [...this.held].some(code => this.maps.pieceHeld[code] || this.maps.piecePress[code]);
   }
 
   async lock(): Promise<void> {
@@ -117,7 +116,7 @@ export class ArenaInput {
   /** Button bitmask for this tick. Semi-automatic weapons need a fresh click per shot. */
   buttons(): number {
     let bits = this.tapped & ~Button.Fire;
-    if (!this.tetrisHeld) for (const code of this.held) bits |= MOVE_KEYS[code] ?? 0;
+    if (!this.tetrisHeld) for (const code of this.held) bits |= this.maps.move[code] ?? 0;
     const fire = (this.fireHeld || (this.tapped & Button.Fire) !== 0) && (this.automatic || !this.triggerSpent);
     this.tapped = 0;
     return bits | (fire ? Button.Fire : 0);
@@ -128,8 +127,8 @@ export class ArenaInput {
     let bits = this.presses;
     this.presses = 0;
     for (const code of this.held) {
-      bits |= ARROW_HELD[code] ?? 0;
-      if (this.tetrisHeld) bits |= TETRIS_HELD[code] ?? 0;
+      bits |= this.maps.pieceHeld[code] ?? 0;
+      if (this.tetrisHeld) bits |= this.maps.tetrisHeld[code] ?? 0;
     }
     return bits;
   }

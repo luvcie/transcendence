@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   ArenaPhysics, Button, decodeInput, decodeShot, decodeSnapshot, encodeInput, encodeShot, encodeSnapshot,
-  eyeOf, loadRapier, makeInput, MOVE_SPEED, quantYaw, shotDirections, SPAWNS, spawnState, stepPlayer, tracePellet,
-  WEAPONS, Gun, TetrisKey, type InputCmd, type PlayerState, type Rapier,
+  eyeOf, loadRapier, makeInput, MOVE_SPEED, SPRINT_FACTOR, WALL_JUMP_SPEED, WALL_KICK_SPEED, quantYaw, shotDirections, SPAWNS, spawnState, stepPlayer, tracePellet,
+  WEAPONS, Gun, TetrisKey, ARENA, ARENA_HALF, decodeDrops, encodeDrops, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH, type InputCmd, type PlayerState, type Rapier,
 } from "../src";
 import { Interpolator, Predictor, ServerClock } from "../src/client";
 
@@ -24,6 +24,19 @@ function script(n: number): InputCmd[] {
   return out;
 }
 
+/** How deep the player is inside the arena cube they overlap most, or ≤ 0. */
+function depthInside(s: PlayerState): number {
+  let deepest = -Infinity;
+  for (const b of ARENA) {
+    deepest = Math.max(deepest, Math.min(
+      PLAYER_HALF_WIDTH + b.hx - Math.abs(s.x - b.x),
+      PLAYER_HALF_HEIGHT + b.hy - Math.abs(s.y - b.y),
+      PLAYER_HALF_WIDTH + b.hz - Math.abs(s.z - b.z),
+    ));
+  }
+  return deepest;
+}
+
 describe("movement", () => {
   test("lands on the floor and stays grounded", () => {
     const physics = new ArenaPhysics(rapier);
@@ -36,35 +49,102 @@ describe("movement", () => {
   test("reaches move speed and is blocked by the arena wall", () => {
     const physics = new ArenaPhysics(rapier);
     const s = spawnState(SPAWNS[0]!);
-    // Face -x and run into the wall at x = -24.
+    // Face -x and run into the wall at x = -ARENA_HALF.
     for (let i = 1; i <= 240; i++) stepPlayer(physics, s, makeInput(i, Button.Forward, -Math.PI / 2, 0, 0), true);
-    expect(s.x).toBeGreaterThan(-24);
-    expect(s.x).toBeLessThan(-23.6);
+    expect(s.x).toBeGreaterThan(-ARENA_HALF);
+    expect(s.x).toBeLessThan(-ARENA_HALF + 0.4);
     expect(Math.abs(s.vx)).toBeLessThan(0.5);
     // Run along the wall instead: full speed.
     for (let i = 241; i <= 300; i++) stepPlayer(physics, s, makeInput(i, Button.Forward, 0, 0, 0), true);
     expect(Math.hypot(s.vx, s.vz)).toBeCloseTo(MOVE_SPEED, 1);
   });
 
-  test("climbs the stairs onto the central platform", () => {
+  test("Shift runs twice as fast", () => {
     const physics = new ArenaPhysics(rapier);
-    const s = spawnState({ x: 10, y: 1.02, z: 0, yaw: 0 });
-    for (let i = 1; i <= 70; i++) stepPlayer(physics, s, makeInput(i, Button.Forward, -Math.PI / 2, 0, 0), true);
-    expect(s.y).toBe(3); // feet on the 2 m platform
-    expect(s.x).toBeLessThan(3);
-    expect(s.vx).toBe(-MOVE_SPEED); // no slowdown on the way up
+    const walk = spawnState({ x: -15, y: 1.02, z: 15, yaw: 0 });
+    const run = spawnState({ x: -15, y: 1.02, z: 15, yaw: 0 });
+    // Run along +x, through open floor near the wall.
+    for (let i = 1; i <= 20; i++) {
+      stepPlayer(physics, walk, makeInput(i, Button.Forward, quantYaw(Math.PI / 2), 0, 0), true);
+      stepPlayer(physics, run, makeInput(i, Button.Forward | Button.Sprint, quantYaw(Math.PI / 2), 0, 0), true);
+    }
+    expect(Math.hypot(walk.vx, walk.vz)).toBeCloseTo(MOVE_SPEED, 1);
+    expect(Math.hypot(run.vx, run.vz)).toBeCloseTo(MOVE_SPEED * SPRINT_FACTOR, 1);
+  });
+
+  test("jumping again in the air beside a wall kicks off it, once per side", () => {
+    const physics = new ArenaPhysics(rapier);
+    // In the air beside the west arena wall (x = -20), drifting into it.
+    const s = spawnState({ x: -19.7, y: 3, z: -0.5, yaw: 0 });
+    Object.assign(s, { vx: -3, vy: 2 });
+    let seq = 0;
+    const tick = (buttons: number) => stepPlayer(physics, s, makeInput(++seq, buttons, quantYaw(-Math.PI / 2), 0, 0), true);
+    expect(physics.wallSide(s.x, s.y, s.z)).toBe(1);
+    tick(Button.Jump);
+    expect(s.vy).toBeCloseTo(WALL_JUMP_SPEED, 1);
+    expect(s.vx).toBeCloseTo(WALL_KICK_SPEED, 1);
+    // Holding jump doesn't repeat it; nor does a fresh press off the same wall.
+    tick(Button.Jump);
+    tick(0);
+    Object.assign(s, { x: -19.7, vx: -3 });
+    const vy = s.vy;
+    tick(Button.Jump);
+    expect(s.vy).toBeLessThan(vy);
+    expect(s.vx).toBeLessThan(0);
+    // Out in the open, a press in the air does nothing.
+    const t = spawnState({ x: -15, y: 3, z: 15, yaw: 0 });
+    stepPlayer(physics, t, makeInput(1, Button.Jump, 0, 0, 0), true);
+    expect(t.vy).toBeLessThan(0);
+  });
+
+  test("one jump gets onto the centre, and a second onto its top", () => {
+    const physics = new ArenaPhysics(rapier);
+    const s = spawnState({ x: 10, y: 1.02, z: 1, yaw: 0 });
+    const west = -Math.PI / 2;
+    let seq = 0;
+    const run = (ticks: number, buttons: number) => {
+      for (let i = 0; i < ticks; i++) stepPlayer(physics, s, makeInput(++seq, buttons, west, 0, 0), true);
+    };
+    // Walking alone stops at the 2 m ring of T's (x = 4).
+    run(90, Button.Forward);
+    expect(s.y).toBe(1);
+    expect(s.x).toBeCloseTo(4.25, 2);
+    // One jump lands on the ring, 2 m up…
+    run(1, Button.Forward | Button.Jump);
+    run(60, Button.Forward);
+    expect(s.y).toBe(3);
+    expect(s.x).toBeGreaterThan(2);
+    // …and another on the O at the very top, 4 m up.
+    run(1, Button.Forward | Button.Jump);
+    run(25, Button.Forward);
+    run(40, 0);
+    expect(s.y).toBe(5);
   });
 
   test("never walks into the side of a higher step", () => {
-    // Recorded from a fuzzer: landing on the middle step while sliding along
-    // the top step's side used to leave the player inside it, then let them
-    // walk straight through.
+    // Players run at the cover from random sides and angles, strafing and
+    // jumping onto it. Approaching a step from the side used to leave the
+    // player inside the next step up, then let them walk through it.
     const physics = new ArenaPhysics(rapier);
-    const s: PlayerState = { x: 4.25, y: 2.037109375, z: 0.2265625, vx: 0, vy: -3.25, vz: -5.22265625, grounded: false, weapon: 0, cooldown: 0, ammo: 10, reload: 0, trigger: 0 };
-    for (let i = 1; i <= 40; i++) {
-      stepPlayer(physics, s, makeInput(i, Button.Forward, -2.412, 0, 0), true);
-      // The top step spans x 3..4 up to 1.5 m; the player's feet are 1 m below its centre.
-      if (s.y - 1 < 1.5 && Math.abs(s.z) < 1.75) expect(s.x - 0.25).toBeGreaterThanOrEqual(4 - 0.003);
+    let seed = 7;
+    const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+    // Centre and radius of the centre, the two-level steps and an L.
+    const stairs = [[0, 0, 5.7], [7, -12, 3.7], [-7, 12, 3.7], [-11, -8, 3.7]] as const;
+    for (let run = 0; run < 160; run++) {
+      const [cx, cz, radius] = stairs[run % stairs.length]!;
+      let s: PlayerState;
+      do {
+        const angle = rand() * Math.PI * 2, dist = radius + 0.5 + rand() * 3;
+        s = spawnState({ x: cx + Math.cos(angle) * dist, y: 1.02, z: cz + Math.sin(angle) * dist, yaw: 0 });
+      } while (depthInside(s) > 0 || Math.abs(s.x) > 19.5 || Math.abs(s.z) > 19.5);
+      const yaw = Math.atan2(cx - s.x, cz - s.z) + (rand() - 0.5) * 1.6;
+      const strafe = rand() < 0.5 ? Button.Left : Button.Right;
+      for (let i = 1; i <= 75; i++) {
+        const buttons = Button.Forward | (i % 20 < 8 ? strafe : 0) | (rand() < 0.03 ? Button.Jump : 0);
+        stepPlayer(physics, s, makeInput(i, buttons, yaw, 0, 0), true);
+        const depth = depthInside(s);
+        if (depth > 0.025) throw new Error(`run ${run} tick ${i}: ${depth.toFixed(3)} m inside a cube`);
+      }
     }
   });
 
@@ -83,6 +163,14 @@ describe("protocol", () => {
     expect(decodeInput(new Uint8Array([1, 2, 3]))).toBeNull();
     expect(decodeInput(encodeInput({ ...cmd, buttons: 999 }))).toBeNull();
     expect(decodeInput(encodeInput({ ...cmd, tetris: 32 }))).toBeNull();
+  });
+
+  test("drops round trip, and bad ones are rejected", () => {
+    const drop = { id: 7, type: 2, x: -20, z: 17, startTick: 9001, landY: 3, cells: [[0, 0, 0], [1, 0, 0], [2, 0, 0], [1, 1, 0]] as const };
+    expect(decodeDrops(encodeDrops({ reset: true, drops: [drop, { ...drop, id: 8 }] }))).toEqual({ reset: true, drops: [drop, { ...drop, id: 8 }] });
+    expect(decodeDrops(encodeDrops({ reset: false, drops: [] }))).toEqual({ reset: false, drops: [] });
+    expect(decodeDrops(encodeDrops({ reset: false, drops: [{ ...drop, type: 9 }] }))).toBeNull();
+    expect(decodeDrops(new Uint8Array([1, 2, 3]))).toBeNull();
   });
 
   test("snapshot round trip is exact for simulated values", () => {
@@ -133,8 +221,8 @@ describe("shooting", () => {
   test("hits the head cube, the body, or the wall in front", () => {
     const physics = new ArenaPhysics(rapier);
     const hitbox = physics.createHitbox();
-    const target = { id: 1, hitbox, x: -20, y: 1, z: -10 };
-    const shooter = { x: -20, y: 1, z: -20 };
+    const target = { id: 1, hitbox, x: -17, y: 1, z: -11 };
+    const shooter = { x: -17, y: 1, z: -17 };
     const [ox, oy, oz] = eyeOf(shooter);
     const head = tracePellet(physics, [ox, oy, oz], [0, 0, 1], 100, [target]);
     expect(head.hitId).toBe(1);
@@ -142,10 +230,10 @@ describe("shooting", () => {
     const body = tracePellet(physics, [ox, 0.5, oz], [0, 0, 1], 100, [target]);
     expect(body.hitId).toBe(1);
     expect(body.head).toBe(false);
-    // The L cover block stands between (-15, -12) and the target at x = -15.
-    const blocked = tracePellet(physics, [-15, 1, -20], [0, 0, 1], 100, [{ ...target, x: -15 }]);
+    // The L cover piece (x -14..-8, from z = -10) stands between (-13.5, -17) and a target at (-13.5, -5).
+    const blocked = tracePellet(physics, [-13.5, 0.5, -17], [0, 0, 1], 100, [{ ...target, x: -13.5, z: -5 }]);
     expect(blocked.hitId).toBe(-1);
-    expect(blocked.ez).toBeCloseTo(-12, 3);
+    expect(blocked.ez).toBeCloseTo(-10, 3);
   });
 });
 
@@ -187,7 +275,7 @@ describe("client netcode", () => {
 
   test("interpolates between snapshots and doesn't slide across a respawn", () => {
     const interp = new Interpolator();
-    const p = (x: number, alive = true) => ({ id: 1, x, y: 1, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, weapon: 0, cooldown: 0, ammo: 10, reload: 0, trigger: 0, yaw: 0, pitch: 0, alive, hp: 10, score: 0, protectedTicks: 0 });
+    const p = (x: number, alive = true) => ({ id: 1, x, y: 1, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, weapon: 0, cooldown: 0, ammo: 10, reload: 0, trigger: 0, jumpHeld: false, lastWall: 0, yaw: 0, pitch: 0, alive, hp: 10, score: 0, protectedTicks: 0 });
     interp.push({ tick: 10, ack: 0, phase: "playing", phaseEnd: 0, players: [p(0)] });
     interp.push({ tick: 12, ack: 0, phase: "playing", phaseEnd: 0, players: [p(1)] });
     interp.push({ tick: 14, ack: 0, phase: "playing", phaseEnd: 0, players: [p(20)] });

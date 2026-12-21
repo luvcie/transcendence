@@ -38,6 +38,24 @@ body { background: #0c0f1c; color: var(--ui-text); font-family: monospace; }
 .button:disabled { opacity: 0.5; cursor: default; }
 .settings summary { cursor: pointer; color: var(--ui-muted); padding: 4px 0; }
 .settings-grid { display: grid; gap: 14px; padding-top: 12px; }
+.upgrades h2, .controls-block h2 { margin: 0; font-size: 15px; }
+.upgrades, .controls-block { display: grid; gap: 8px; font-size: 13px; }
+.upgrades p, .controls-block p { margin: 0; line-height: 1.5; }
+.muted { color: var(--ui-muted); }
+.gun-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.gun-list li { display: grid; grid-template-columns: 64px 1fr; gap: 8px; }
+.gun-list span { font-weight: bold; color: var(--ui-accent); }
+.controls-block .controls { grid-template-columns: 1fr; gap: 6px; font-size: 13px; }
+.controls-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.button.small { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.bindings { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 16px; }
+.bindings h3 { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12px; color: var(--ui-muted); font-weight: normal; text-transform: uppercase; letter-spacing: 0.06em; }
+.binding { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--ui-divider); padding-bottom: 4px; }
+.binding .key { min-width: 96px; min-height: 28px; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; color: var(--ui-text);
+  background: var(--ui-control); border: 1px solid var(--ui-border); }
+.binding .key:hover { background: var(--ui-control-hover); }
+.binding .key:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.binding .key[data-listening] { border-color: var(--ui-accent); color: var(--ui-accent); }
 .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 16px; margin: 0; font-size: 12px; }
 .controls div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--ui-divider); padding-bottom: 4px; }
 .controls dt { color: var(--ui-muted); }
@@ -95,7 +113,7 @@ body { background: #0c0f1c; color: var(--ui-text); font-family: monospace; }
 .banner { position: absolute; left: 50%; top: 60%; translate: -50% 0; margin: 0; font-size: 22px; font-weight: bold;
   letter-spacing: 0.06em; animation: banner 2.2s ease-out forwards; }
 @keyframes banner { 0% { opacity: 0; scale: 1.4; } 10% { opacity: 1; scale: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
-.tetris-panel { position: absolute; left: 16px; bottom: 16px; display: grid; gap: 4px; padding: 6px;
+.tetris-panel { position: absolute; left: 16px; bottom: 16px; display: grid; gap: 4px; padding: 6px; width: min-content;
   background: rgb(0 0 0 / 0.25); border: 2px solid rgb(255 255 255 / 0.12); transition: border-color 80ms, background 80ms; }
 .tetris-panel[data-active] { border-color: var(--ui-accent); background: rgb(0 0 0 / 0.55); }
 .tetris-panel canvas { display: block; }
@@ -103,6 +121,9 @@ body { background: #0c0f1c; color: var(--ui-text); font-family: monospace; }
 .tetris-panel[data-active] .tetris-hint { color: var(--ui-accent); }
 .net-stats { position: absolute; left: 20px; top: 14px; margin: 0; font-size: 11px; color: var(--ui-muted); }
 .room-code { position: absolute; left: 20px; top: 32px; margin: 0; font-size: 11px; color: var(--ui-muted); }
+.aim-hint { position: absolute; left: 50%; top: 64px; translate: -50% 0; display: flex; align-items: center; gap: 10px;
+  padding: 6px 6px 6px 12px; font-size: 13px; color: var(--ui-muted); background: rgb(0 0 0 / 0.55); border: 1px solid var(--ui-border); }
+.aim-hint .button { padding: 4px 10px; font-size: 12px; }
 .arena-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(6 8 16 / 0.6); }
 .overlay-card { width: min(420px, calc(100% - 32px)); display: grid; gap: 12px; padding: 24px;
   background: var(--ui-surface); border: 1px solid var(--ui-border); }
