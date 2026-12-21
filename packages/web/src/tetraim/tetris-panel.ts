@@ -38,7 +38,7 @@ export class TetrisPanel {
   update(runner: TetrisRunner | null, active: boolean) {
     this.root.toggleAttribute("data-active", active && !!runner);
     const g = runner?.game;
-    const signature = g ? `${g.piece}:${g.rot}:${g.x}:${g.y}:${g.dealt}:${g.topOut}:${runner!.lines}` : "none";
+    const signature = g ? `${g.piece}:${g.rot}:${g.x}:${g.y}:${g.dealt}:${g.topOut}:${runner!.lines}:${runner!.progress}` : "none";
     if (signature === this.signature) return;
     this.signature = signature;
     const ctx = this.ctx;

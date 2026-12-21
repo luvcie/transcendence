@@ -90,6 +90,7 @@ export class ArenaInput {
   private release() {
     this.held.clear();
     this.fireHeld = false;
+    this.triggerSpent = false;
     this.tetrisHeld = false;
     this.presses = 0;
     this.tapped = 0;

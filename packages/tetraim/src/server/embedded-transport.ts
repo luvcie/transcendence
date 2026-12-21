@@ -114,11 +114,16 @@ export class EmbeddedTransport extends BunWebSockets {
     return handle;
   }
 
-  /** Passes a client's message to Colyseus; one over maxPayloadLength closes the socket instead. */
-  message(handle: EmbeddedSocket, message: ArrayBufferView | ArrayBuffer | string) {
+  /**
+   * Passes a client's message to Colyseus. Anything that isn't text or bytes
+   * is dropped; one over maxPayloadLength closes the socket instead.
+   */
+  message(handle: EmbeddedSocket, message: unknown) {
     const bytes = typeof message === "string" ? Buffer.from(message)
       : message instanceof ArrayBuffer ? Buffer.from(message)
-      : Buffer.from(message.buffer, message.byteOffset, message.byteLength);
+      : ArrayBuffer.isView(message) ? Buffer.from(message.buffer, message.byteOffset, message.byteLength)
+      : null;
+    if (!bytes) return;
     if (bytes.byteLength > this.maxPayloadLength) {
       handle.close(MESSAGE_TOO_BIG, "MESSAGE_TOO_BIG");
       return;

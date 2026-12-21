@@ -320,8 +320,8 @@ export class Match {
   /** The board keeps running while its player is dead: it never pauses. */
   private stepTetris(p: MatchPlayer, tetris: TetrisRunner, cmd: InputCmd) {
     const r = tetris.step(cmd.seq, cmd.tetris);
-    if (r.upgrade >= 0) {
-      if (p.alive) equip(p.state, r.upgrade);
+    if (r.upgrade >= 0 && p.alive) {
+      equip(p.state, r.upgrade);
       this.broadcast(Msg.Upgrade, encodeUpgrade({ player: p.id, weapon: r.upgrade, piece: r.piece }));
     }
     if (r.locked || tetris.topOut || tetris.seq - p.syncedSeq >= TETRIS_SYNC_INPUTS) this.syncTetris(p);
@@ -335,6 +335,7 @@ export class Match {
   rewound(id: number, viewTick: number): { x: number; y: number; z: number } | null {
     const ring = this.history.get(id)!;
     const a = Math.floor(viewTick), f = viewTick - a;
+    if (!Number.isFinite(a) || a < 0) return null;
     const ea = ring[a % HISTORY_TICKS]!, eb = ring[(a + 1) % HISTORY_TICKS]!;
     if (ea.tick !== a || !ea.alive) return null;
     if (f === 0 || eb.tick !== a + 1 || !eb.alive) return { x: ea.x, y: ea.y, z: ea.z };

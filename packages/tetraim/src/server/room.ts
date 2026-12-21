@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { Room, type Client } from "@colyseus/core";
 import { TICK_MS } from "../constants";
 import { ArenaPhysics, loadRapier } from "../physics";
@@ -27,7 +28,7 @@ export class TetraimRoom extends Room {
 
   static generateCode(): string {
     let code = "";
-    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
     return code;
   }
 

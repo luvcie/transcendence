@@ -12,6 +12,9 @@ export function loadRapier(): Promise<Rapier> {
     const rapier = ((mod as { default?: Rapier }).default ?? mod) as Rapier;
     await rapier.init();
     return rapier;
+  }).catch(error => {
+    loading = undefined;
+    throw error;
   });
   return loading;
 }
