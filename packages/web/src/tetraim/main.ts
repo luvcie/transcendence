@@ -254,7 +254,8 @@ async function startSession(mode: JoinMode) {
     copyButton.textContent = "Copy invite link";
     copyButton.onclick = () => {
       const link = `${location.origin}/tetraim?room=${connection.code}`;
-      void navigator.clipboard?.writeText(link).then(() => { copyButton.textContent = "Link copied"; }, () => { copyButton.textContent = link; });
+      if (!navigator.clipboard) { copyButton.textContent = link; return; }
+      void navigator.clipboard.writeText(link).then(() => { copyButton.textContent = "Link copied"; }, () => { copyButton.textContent = link; });
     };
   } catch (error) {
     console.error(error);
