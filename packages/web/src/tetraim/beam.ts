@@ -14,9 +14,9 @@ export function beamBasis(ax: number, ay: number, az: number, bx: number, by: nu
   let dx = bx - ax, dy = by - ay, dz = bz - az;
   const length = Math.hypot(dx, dy, dz);
   if (length > 0) { dx /= length; dy /= length; dz /= length; } else { dx = 0; dy = 1; dz = 0; }
-  // Any vector not parallel to d gives a perpendicular side; near vertical, use the x axis.
+  // A side perpendicular to d: d × y, or d × x when d is near vertical (d × y would be tiny).
   let px = -dz, py = 0, pz = dx;
-  if (Math.abs(dy) > 0.9) { px = 1; py = 0; pz = 0; }
+  if (Math.abs(dy) > 0.9) { px = 0; py = dz; pz = -dy; }
   const pl = Math.hypot(px, py, pz);
   px = (px / pl) * half; py = (py / pl) * half; pz = (pz / pl) * half;
   return { d: [dx, dy, dz], p: [px, py, pz], q: [dy * pz - dz * py, dz * px - dx * pz, dx * py - dy * px] };
