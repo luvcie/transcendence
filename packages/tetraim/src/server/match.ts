@@ -335,6 +335,7 @@ export class Match {
   rewound(id: number, viewTick: number): { x: number; y: number; z: number } | null {
     const ring = this.history.get(id)!;
     const a = Math.floor(viewTick), f = viewTick - a;
+    if (!Number.isFinite(a) || a < 0) return null;
     const ea = ring[a % HISTORY_TICKS]!, eb = ring[(a + 1) % HISTORY_TICKS]!;
     if (ea.tick !== a || !ea.alive) return null;
     if (f === 0 || eb.tick !== a + 1 || !eb.alive) return { x: ea.x, y: ea.y, z: ea.z };
