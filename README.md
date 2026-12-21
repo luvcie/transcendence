@@ -100,6 +100,8 @@ Each player also has a tetris board in the bottom-left corner that never
 pauses. The arrow keys and Ctrl play it at any time (←/→ move, ↑ rotates,
 holding ↓ soft-drops, either Ctrl hard-drops);
 holding right click turns WASD into the same keys, plus Space to hard-drop.
+Tab (rebindable) does the same as holding right click until it is pressed
+again, for playing tetris without holding a button.
 A board that tops out loses the match at once. Every line you clear gives
 you a new gun, picked by the piece that cleared it: I → I-Gun (one-shot sniper),
 T → T-Gun (3-bullet fan), J/L → JJ-Gun (automatic), S/Z → S-Gun, O →

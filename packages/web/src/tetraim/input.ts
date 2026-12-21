@@ -15,6 +15,8 @@ export class ArenaInput {
   private held = new Set<string>();
   private fireHeld = false;
   private tetrisHeld = false;
+  /** Tetris mode switched on with its key: stays on until the key is pressed again. */
+  private tetrisLocked = false;
   /** Tetris presses since the last input was built. */
   private presses = 0;
   /**
@@ -52,12 +54,13 @@ export class ArenaInput {
       const target = e.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const m = this.maps;
-      if (m.move[e.code] || m.tetrisPress[e.code] || m.pieceHeld[e.code] || m.piecePress[e.code]) e.preventDefault();
+      if (m.move[e.code] || m.tetrisPress[e.code] || m.pieceHeld[e.code] || m.piecePress[e.code] || m.modeToggle[e.code]) e.preventDefault();
       if (e.repeat) return;
+      if (m.modeToggle[e.code]) { this.tetrisLocked = !this.tetrisLocked; return; }
       this.held.add(e.code);
       // Held keys count for at least one tick, so a very quick tap still moves the piece.
       this.presses |= (m.piecePress[e.code] ?? 0) | (m.pieceHeld[e.code] ?? 0);
-      if (this.tetrisHeld) this.presses |= (m.tetrisPress[e.code] ?? 0) | (m.tetrisHeld[e.code] ?? 0);
+      if (this.tetrisMode) this.presses |= (m.tetrisPress[e.code] ?? 0) | (m.tetrisHeld[e.code] ?? 0);
       else this.tapped |= m.move[e.code] ?? 0;
     });
     on("keyup", e => { this.held.delete(e.code); });
@@ -96,13 +99,18 @@ export class ArenaInput {
     this.tapped = 0;
   }
 
+  /** Whether the movement keys steer the piece: right click held, or tetris mode switched on. */
+  get tetrisMode(): boolean {
+    return this.tetrisHeld || this.tetrisLocked;
+  }
+
   get locked(): boolean {
     return this.canvas.ownerDocument.pointerLockElement === this.canvas;
   }
 
-  /** Whether the keyboard is driving the tetris board: right mouse button or an arrow key held. */
+  /** Whether the keyboard is driving the tetris board: tetris mode, or an arrow key held. */
   get playingTetris(): boolean {
-    return this.tetrisHeld || [...this.held].some(code => this.maps.pieceHeld[code] || this.maps.piecePress[code]);
+    return this.tetrisMode || [...this.held].some(code => this.maps.pieceHeld[code] || this.maps.piecePress[code]);
   }
 
   async lock(): Promise<void> {
@@ -117,7 +125,7 @@ export class ArenaInput {
   /** Button bitmask for this tick. Semi-automatic weapons need a fresh click per shot. */
   buttons(): number {
     let bits = this.tapped & ~Button.Fire;
-    if (!this.tetrisHeld) for (const code of this.held) bits |= this.maps.move[code] ?? 0;
+    if (!this.tetrisMode) for (const code of this.held) bits |= this.maps.move[code] ?? 0;
     const fire = (this.fireHeld || (this.tapped & Button.Fire) !== 0) && (this.automatic || !this.triggerSpent);
     this.tapped = 0;
     return bits | (fire ? Button.Fire : 0);
@@ -129,7 +137,7 @@ export class ArenaInput {
     this.presses = 0;
     for (const code of this.held) {
       bits |= this.maps.pieceHeld[code] ?? 0;
-      if (this.tetrisHeld) bits |= this.maps.tetrisHeld[code] ?? 0;
+      if (this.tetrisMode) bits |= this.maps.tetrisHeld[code] ?? 0;
     }
     return bits;
   }

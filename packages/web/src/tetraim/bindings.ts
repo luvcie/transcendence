@@ -7,7 +7,7 @@ import { Button, TetrisKey } from "@42tris/tetraim";
  */
 export type Action =
   | "forward" | "back" | "left" | "right" | "jump" | "sprint" | "reload"
-  | "pieceLeft" | "pieceRight" | "rotate" | "softDrop" | "hardDrop";
+  | "pieceLeft" | "pieceRight" | "rotate" | "softDrop" | "hardDrop" | "tetrisMode";
 
 export type Bindings = Record<Action, string[]>;
 
@@ -24,6 +24,7 @@ export const ACTIONS: readonly { action: Action; label: string; group: "Move" | 
   { action: "rotate", label: "Rotate", group: "Tetris" },
   { action: "softDrop", label: "Soft drop (hold)", group: "Tetris" },
   { action: "hardDrop", label: "Hard drop", group: "Tetris" },
+  { action: "tetrisMode", label: "Tetris mode (toggle)", group: "Tetris" },
 ];
 
 export const DEFAULT_BINDINGS: Bindings = {
@@ -31,6 +32,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   jump: ["Space"], sprint: ["ShiftLeft", "ShiftRight"], reload: ["KeyR"],
   pieceLeft: ["ArrowLeft"], pieceRight: ["ArrowRight"], rotate: ["ArrowUp"],
   softDrop: ["ArrowDown"], hardDrop: ["ControlLeft", "ControlRight"],
+  tetrisMode: ["Tab"],
 };
 
 /** Saved bindings merged over the defaults, ignoring anything malformed. */
@@ -82,11 +84,13 @@ export interface KeyMaps {
   pieceHeld: Record<string, number>;
   /** …and presses. */
   piecePress: Record<string, number>;
+  /** Keys that switch tetris mode on and off: like holding right click, until pressed again. */
+  modeToggle: Record<string, true>;
 }
 
 /** The lookup tables ArenaInput reads, built from bindings. */
 export function keyMaps(b: Bindings): KeyMaps {
-  const maps: KeyMaps = { move: {}, tetrisHeld: {}, tetrisPress: {}, pieceHeld: {}, piecePress: {} };
+  const maps: KeyMaps = { move: {}, tetrisHeld: {}, tetrisPress: {}, pieceHeld: {}, piecePress: {}, modeToggle: {} };
   const put = (table: Record<string, number>, action: Action, bit: number) => {
     for (const code of b[action]) table[code] = (table[code] ?? 0) | bit;
   };
@@ -108,5 +112,6 @@ export function keyMaps(b: Bindings): KeyMaps {
   put(maps.pieceHeld, "softDrop", TetrisKey.SoftDrop);
   put(maps.piecePress, "rotate", TetrisKey.Rotate);
   put(maps.piecePress, "hardDrop", TetrisKey.Drop);
+  for (const code of b.tetrisMode) maps.modeToggle[code] = true;
   return maps;
 }

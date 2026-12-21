@@ -102,7 +102,7 @@ function renderBindings() {
 
 function tetrisHintText(b: Bindings): string {
   const first = (a: Action) => (b[a][0] ? keyName(b[a][0]) : "?");
-  return `${first("pieceLeft")} ${first("pieceRight")} ${first("rotate")} ${first("softDrop")} + ${first("hardDrop")}, or hold right click`;
+  return `${first("pieceLeft")} ${first("pieceRight")} ${first("rotate")} ${first("softDrop")} + ${first("hardDrop")}, or hold right click (${first("tetrisMode")} to stay in tetris mode)`;
 }
 
 // Capture the next key while a binding button is listening, before anything else sees it.
