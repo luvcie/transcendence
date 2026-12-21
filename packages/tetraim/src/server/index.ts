@@ -3,7 +3,7 @@ import { Server } from "@colyseus/core";
 import { EmbeddedTransport } from "./embedded-transport";
 import { TetraimRoom } from "./room";
 
-export { EmbeddedTransport, type BunSocket, type EmbeddedSocket } from "./embedded-transport";
+export { EmbeddedTransport, MESSAGE_TOO_BIG, corsHeaders, type BunSocket, type EmbeddedSocket, type OriginCheck } from "./embedded-transport";
 export { TetraimRoom } from "./room";
 export { Match, type MatchPeer, type MatchPlayer } from "./match";
 

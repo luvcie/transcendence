@@ -3,7 +3,7 @@ import { staticPlugin } from "@elysiajs/static";
 import { resolve } from "node:path";
 import { ClientCommandSchema, ServerMessageSchema, type ServerMessage } from "@42tris/protocol";
 import { openDatabase, type Db } from "@42tris/db";
-import type { EmbeddedSocket, EmbeddedTransport } from "@42tris/tetraim/server";
+import type { EmbeddedSocket, EmbeddedTransport, OriginCheck } from "@42tris/tetraim/server";
 import { auth } from "./auth/routes";
 import { NetplayMetrics } from "./netplay-metrics";
 import { Rooms, type Peer } from "./rooms";
@@ -46,7 +46,8 @@ export function createApp(options: ServerOptions = {}) {
     .onBeforeHandle(({ request, server }) => {
       const origin = request.headers.get("origin");
       const url = new URL(request.url);
-      if (url.pathname.startsWith(TETRAIM_PREFIX + "/") && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      // Tetraim's matchmaking requests and sockets: only this site and the allowlisted origins.
+      if (url.pathname.startsWith(TETRAIM_PREFIX + "/")) {
         if (origin && origin !== url.origin && !allowed.has(origin)) return new Response("ORIGIN_REJECTED", { status: 403 });
         return;
       }
@@ -153,7 +154,7 @@ export function createApp(options: ServerOptions = {}) {
       for (const lease of sockets.values()) { rooms.disconnect(lease.peer.id); lease.peer.close(1001, "SERVER_STOP"); }
       sockets.clear();
     });
-  if (options.tetraim) app.use(tetraimRoutes(options.tetraim));
+  if (options.tetraim) app.use(tetraimRoutes(options.tetraim, origin => allowed.has(origin)));
   if (options.production) {
     const assets = options.assets ?? resolve(import.meta.dir, "../../web/dist");
     app.get("/tetorisueditor", () => Bun.file(resolve(assets, "index.html")));
@@ -173,11 +174,12 @@ const TETRAIM_PREFIX = "/colyseus";
  * sockets under /colyseus are handed to its embedded transport as is. Game
  * messages are MessagePack bytes that Elysia passes through untouched.
  */
-function tetraimRoutes(transport: EmbeddedTransport) {
+function tetraimRoutes(transport: EmbeddedTransport, allowOrigin: OriginCheck) {
   const below = (request: Request) => new URL(request.url).pathname.slice(TETRAIM_PREFIX.length) || "/";
   const handles = new WeakMap<object, EmbeddedSocket>();
   return new Elysia({ name: "tetraim" })
-    .post(`${TETRAIM_PREFIX}/*`, ({ request }) => transport.http(request, below(request)))
+    .post(`${TETRAIM_PREFIX}/*`, ({ request }) => transport.http(request, below(request), allowOrigin))
+    .options(`${TETRAIM_PREFIX}/*`, ({ request }) => transport.http(request, below(request), allowOrigin))
     .ws(`${TETRAIM_PREFIX}/*`, {
       open(ws) {
         const request = (ws.data as { request: Request }).request;
