@@ -3,6 +3,7 @@ import { staticPlugin } from "@elysiajs/static";
 import { resolve } from "node:path";
 import { ClientCommandSchema, ServerMessageSchema, type ServerMessage } from "@42tris/protocol";
 import { openDatabase, type Db } from "@42tris/db";
+import type { EmbeddedSocket, EmbeddedTransport, OriginCheck } from "@42tris/tetraim/server";
 import { auth } from "./auth/routes";
 import { NetplayMetrics } from "./netplay-metrics";
 import { Rooms, type Peer } from "./rooms";
@@ -14,6 +15,8 @@ export interface ServerOptions {
   production?: boolean;
   assets?: string;
   scheduled?: boolean;
+  /** Tetraim's Colyseus transport, served under /colyseus on this server's port. */
+  tetraim?: EmbeddedTransport;
   // Accounts and login sessions. main.ts opens DATABASE_PATH; without one, a fresh in-memory database.
   db?: Db;
 }
@@ -43,6 +46,11 @@ export function createApp(options: ServerOptions = {}) {
     .onBeforeHandle(({ request, server }) => {
       const origin = request.headers.get("origin");
       const url = new URL(request.url);
+      // Tetraim's matchmaking requests and sockets: only this site and the allowlisted origins.
+      if (url.pathname.startsWith(TETRAIM_PREFIX + "/")) {
+        if (origin && origin !== url.origin && !allowed.has(origin)) return new Response("ORIGIN_REJECTED", { status: 403 });
+        return;
+      }
       if (url.pathname !== "/ws") return;
       if (origin && origin !== url.origin && !allowed.has(origin)) return new Response("ORIGIN_REJECTED", { status: 403 });
       // Forwarded headers are deliberately ignored; the direct peer is the rate key.
@@ -146,13 +154,46 @@ export function createApp(options: ServerOptions = {}) {
       for (const lease of sockets.values()) { rooms.disconnect(lease.peer.id); lease.peer.close(1001, "SERVER_STOP"); }
       sockets.clear();
     });
+  if (options.tetraim) app.use(tetraimRoutes(options.tetraim, origin => allowed.has(origin)));
   if (options.production) {
     const assets = options.assets ?? resolve(import.meta.dir, "../../web/dist");
     app.get("/tetorisueditor", () => Bun.file(resolve(assets, "index.html")));
     app.get("/minolens", () => Bun.file(resolve(assets, "index.html")));
+    app.get("/tetraim", () => Bun.file(resolve(assets, "tetraim.html")));
     app.use(staticPlugin({ assets, prefix: "/", alwaysStatic: true, indexHTML: true, decodeURI: false }));
   }
   return app;
 }
 
 export type App = ReturnType<typeof createApp>;
+
+const TETRAIM_PREFIX = "/colyseus";
+
+/**
+ * Tetraim (Colyseus) shares this server's port: matchmaking requests and room
+ * sockets under /colyseus are handed to its embedded transport as is. Game
+ * messages are MessagePack bytes that Elysia passes through untouched.
+ */
+function tetraimRoutes(transport: EmbeddedTransport, allowOrigin: OriginCheck) {
+  const below = (request: Request) => new URL(request.url).pathname.slice(TETRAIM_PREFIX.length) || "/";
+  const handles = new WeakMap<object, EmbeddedSocket>();
+  return new Elysia({ name: "tetraim" })
+    .post(`${TETRAIM_PREFIX}/*`, ({ request }) => transport.http(request, below(request), allowOrigin))
+    .options(`${TETRAIM_PREFIX}/*`, ({ request }) => transport.http(request, below(request), allowOrigin))
+    .ws(`${TETRAIM_PREFIX}/*`, {
+      open(ws) {
+        const request = (ws.data as { request: Request }).request;
+        const raw = ws.raw as unknown as Bun.ServerWebSocket<unknown>;
+        handles.set(raw, transport.open(raw, request, below(request), raw.remoteAddress));
+      },
+      message(ws, message) {
+        const handle = handles.get(ws.raw);
+        if (handle) transport.message(handle, message as ArrayBufferView | string);
+      },
+      close(ws, code) {
+        const handle = handles.get(ws.raw);
+        if (handle) transport.closed(handle, code);
+        handles.delete(ws.raw);
+      },
+    });
+}

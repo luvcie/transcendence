@@ -37,11 +37,11 @@
   align-items: center;
   gap: 16px;
 }
-.ui-button.home-tool-link {
+.ui-button.home-tool-link:not(.mode-card-front) {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  text-decoration: none;
 }
+.ui-button.home-tool-link { text-decoration: none; }
 .home-card-description { color: var(--ui-muted); }
 .mode-icon { display: block; width: 50px; max-width: 100%; height: 30px; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
 .mode-card-options {

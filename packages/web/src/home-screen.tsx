@@ -11,8 +11,9 @@ import { drawPiecePreview } from "./tile-renderer";
 import { Button } from "./ui/button";
 import { CheckboxField } from "./ui/checkbox-field";
 
-function ModeIcon(props: { piece: PieceId }) {
-  return <canvas class="mode-icon" data-piece={props.piece} aria-hidden="true" />;
+/** A mode's piece icon; `rotation` turns it clockwise that many times from its spawn orientation. */
+function ModeIcon(props: { piece: PieceId; rotation?: number }) {
+  return <canvas class="mode-icon" data-piece={props.piece} data-rotation={props.rotation ?? 0} aria-hidden="true" />;
 }
 
 function PlannedMode(props: { name: string; description: string; piece: PieceId }) {
@@ -103,21 +104,24 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
   const [options, setOptions] = createSignal(() => props.preferences.getSnapshot());
   onSettled(() => props.preferences.subscribe(setOptions));
   let singleplayer!: HTMLElement;
+  let arena!: HTMLElement;
 
   onSettled(() => {
-    const icons = Array.from(singleplayer.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]"), canvas => ({
+    const canvases = [...singleplayer.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]"), ...arena.querySelectorAll<HTMLCanvasElement>("canvas[data-piece]")];
+    const icons = canvases.map(canvas => ({
       canvas, context: canvas.getContext("2d"), piece: Number(canvas.dataset.piece) as PieceId,
+      rotation: Number(canvas.dataset.rotation ?? 0) % 4,
     }));
     const skins = props.skins;
     const redraw = () => {
       const cell = cellPixels(10, pixelRatio());
       const width = 5 * cell, height = 3 * cell;
-      for (const { canvas, context, piece } of icons) {
+      for (const { canvas, context, piece, rotation } of icons) {
         if (!context) continue;
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         context.clearRect(0, 0, width, height);
-        drawPiecePreview(context, piece, cell, width, height, 0, skins.loaded, 0);
+        drawPiecePreview(context, piece, cell, width, height, 0, skins.loaded, 0, rotation);
       }
     };
     redraw();
@@ -151,6 +155,19 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
           Sound on finesse fault
         </CheckboxField>
       </ModeCard>
+    </section>
+    <section ref={arena} class="u-grid u-grid-rows-subgrid u-row-span-2" aria-labelledby="home-arena-title">
+      <h2 id="home-arena-title" class="menu-label">Arena</h2>
+      {/* Tetraim is its own page (Babylon.js, Colyseus), so this is a plain link. */}
+      <a id="tetraim-link" class="ui-button u-control-focus mode-card-front home-tool-link" data-appearance="card" href="/tetraim">
+        {/* An L turned right twice. */}
+        <ModeIcon piece={Piece.L} rotation={2} />
+        <span class="u-grid u-gap-[4px]">
+          <span class="u-card-title">Tetraim</span>
+          <span class="home-card-description u-leading-[1.5]">1v1 tetris shooter.</span>
+        </span>
+        <span class="u-text-ui-accent" aria-hidden="true">→</span>
+      </a>
     </section>
     <section class="u-grid u-grid-rows-subgrid u-row-span-2" aria-labelledby="home-tools-title">
       <h2 id="home-tools-title" class="menu-label">Tools</h2>

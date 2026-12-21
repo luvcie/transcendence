@@ -20,6 +20,7 @@ Accounts, stats and the remaining UI migration are planned. See
 | [protocol](packages/protocol/) | Runtime message schemas, shared transport types and the Eden client entry point. |
 | [replay](packages/replay/) | Sprint and competitive match recording, deterministic verification and playback. |
 | [server](packages/server/) | Guest sessions, rooms, authoritative matches, reconnect handling and production static serving. |
+| [tetraim](packages/tetraim/) | Tetraim arena shooter: shared movement and hitscan simulation, msgpack protocol, prediction/interpolation helpers and the Colyseus room. |
 | [web](packages/web/) | Browser input, prediction reconciliation, room UI, settings and Canvas rendering. |
 
 ## Setup and development
@@ -79,6 +80,73 @@ Opening the homepage from multiplayer keeps the online session connected and
 playing. Return through Multiplayer, or choose a local mode to leave through
 the existing acknowledged leave/forfeit flow. Opening settings in an online
 match releases local controls without pausing the room.
+
+## Tetraim
+
+Tetraim is a separate 1v1 arena FPS reached from the Arena card on the home
+screen (`/tetraim`). Players are blue I tetrominoes with 10 HP. First to 10
+frags wins. Invite links look like `/tetraim?room=ABC234`.
+
+Every key can be rebound in the lobby's Controls section (saved in the
+browser); the mouse buttons are fixed. Holding right click makes the movement
+keys steer the tetris piece, whatever they are bound to.
+
+A match never pauses. Esc frees the mouse, but the keyboard keeps working and
+a small hint offers to recapture it; only aiming and shooting need the mouse
+captured. A player whose tab is hidden keeps living in the match: the server
+simulates them standing still, and their tetris board keeps falling.
+
+Each player also has a tetris board in the bottom-left corner that never
+pauses. The arrow keys and Ctrl play it at any time (←/→ move, ↑ rotates,
+holding ↓ soft-drops, either Ctrl hard-drops);
+holding right click turns WASD into the same keys, plus Space to hard-drop.
+A board that tops out loses the match at once. Every line you clear gives
+you a new gun, picked by the piece that cleared it: I → I-Gun (one-shot sniper),
+T → T-Gun (3-bullet fan), J/L → JJ-Gun (automatic), S/Z → S-Gun, O →
+Square-Gun. A tetris (4 lines at once) gives the Quad I-Gun instead: the
+I-Gun firing twice as fast, with 4 rounds. Everyone starts and respawns with the J-Gun: dying loses your
+upgraded gun. Stats are in
+`packages/tetraim/src/weapons.ts`; the models are `packages/tetraim/guns/*.glb`.
+
+- **Arena:** built only from tetrominoes, floor and walls included
+  (`packages/tetraim/src/arena.ts`). It is 40 × 40 m. The floor and the 40 m
+  walls are black 2 m cubes filled with a seeded random tiling, so every client
+  builds the same map. Cover uses the same 2 m cubes, and a jump peaks about 2.45 m up, so one jump gets you onto
+  any of it: there are no stairs.
+- **Movement:** hold Shift to run at twice the walking speed. Pressing jump
+  again in the air beside a wall kicks off it, up and away; not off the same
+  side twice before landing, so walls can't be climbed.
+- **Scattered pieces:** every match starts with about 24 pieces already lying
+  around, low (at most 4 m, two cubes) and clear of the spawn points.
+- **Vortex:** a swirl of tetrominoes spins just above the walls as a soft roof,
+  three rings at different speeds; it is only drawn, nothing collides with it.
+- **Falling pieces:** once a match starts, a tetromino drops from 40 m up every
+  1.5 s (`packages/tetraim/src/drops.ts`). It falls a whole row at a time, like
+  in tetris, with marks on the floor where it will land, and stays there, so
+  the arena slowly fills up (to at most 8 m high). Several fall at once,
+  far enough apart that they never meet in the air. The server picks each piece
+  and where it lands; its height is a function of the server tick, so clients
+  and their physics agree without streaming positions. A piece that lands on
+  you crushes you: you die and your opponent scores. Respawns stand on top of
+  whatever has piled up.
+- **Rendering:** Babylon.js, loaded only on the Tetraim page. The arena is one
+  mesh and one draw call with a custom outlined-cube shader; cube faces pressed
+  against another cube are left out. Resolution scales
+  down automatically when the frame rate drops below 55 fps.
+- **Server:** a Colyseus room (`packages/tetraim/src/server`) mounted under
+  `/colyseus` on the same Elysia server and port. It runs a fixed 60 Hz
+  simulation and sends 30 Hz snapshots. Every message is MessagePack bytes of
+  quantised integers, about 30 bytes per player per snapshot. The tetris
+  board runs on the server too, on the player's input clock, and is resent to
+  its owner when a piece locks.
+- **Physics:** a Rapier world holds the arena and hitboxes and does the
+  hitscan raycasts. Movement is a deterministic box sweep shared by the
+  server and the client.
+- **Netcode:** client-side prediction with reconciliation and smoothed
+  corrections (movement and the tetris board), entity interpolation with a
+  jitter-adaptive delay, and lag
+  compensation that rewinds the target up to 250 ms to the tick the shooter
+  saw.
 
 ## Multiplayer diagnostics
 

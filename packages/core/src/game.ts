@@ -565,8 +565,11 @@ export class Game {
   }
 
   private lockRemaining(): number {
-    const remaining = Math.max(0, lockDelay(this.lockProfile) - this.lockElapsed);
-    return remaining;
+    const remaining = lockDelay(this.lockProfile) - this.lockElapsed;
+    // Summing fractional frame times can leave a remainder far below what the
+    // next timestamp can represent: the deadline would round to now and the
+    // tick loop would wait on it forever. Treat such a crumb as expired.
+    return remaining > 1e-6 ? remaining : 0;
   }
 
   private lockDeadline(): number {

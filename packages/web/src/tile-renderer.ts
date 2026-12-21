@@ -48,8 +48,8 @@ export function pieceConnections(minos: ArrayLike<number>, index: number): numbe
   return connectionMask(pieceEdges(minos, index));
 }
 
-export function previewLayout(piece: PieceId, width: number, height: number, cell: number) {
-  const minos = MINOS[piece][0];
+export function previewLayout(piece: PieceId, width: number, height: number, cell: number, rotation = 0) {
+  const minos = MINOS[piece][rotation];
   let minX = 4, maxX = 0, minY = 4, maxY = 0;
   for (let i = 0; i < 8; i += 2) {
     minX = Math.min(minX, minos[i]); maxX = Math.max(maxX, minos[i]);
@@ -60,9 +60,9 @@ export function previewLayout(piece: PieceId, width: number, height: number, cel
 }
 
 export function drawPiecePreview(ctx: CanvasRenderingContext2D, piece: PieceId, cell: number,
-  width: number, height: number, offsetY = 0, skin?: LoadedSkin, frame = skin ? skinFrame(skin) : 0) {
-  const minos = MINOS[piece][0];
-  const offset = previewLayout(piece, width, height, cell);
+  width: number, height: number, offsetY = 0, skin?: LoadedSkin, frame = skin ? skinFrame(skin) : 0, rotation = 0) {
+  const minos = MINOS[piece][rotation];
+  const offset = previewLayout(piece, width, height, cell, rotation);
   for (let i = 0; i < 8; i += 2) {
     const x = offset.x + minos[i] * cell, y = offsetY + offset.y + minos[i + 1] * cell;
     drawTile(ctx, piece, x, y, cell, skin, pieceConnections(minos, i), false, frame);
