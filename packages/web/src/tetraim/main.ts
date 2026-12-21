@@ -232,8 +232,8 @@ async function startSession(mode: JoinMode) {
     input.onLockChange = showOverlay;
 
     const connection = await net.ArenaConnection.open(net.tetraimEndpoint(location), mode, settings.name, game);
+    if (ended) { await connection.leave(); return; }
     cleanup.push(() => connection.leave());
-    if (ended) return;
     game.attach(connection);
     history.replaceState(null, "", `/tetraim?room=${connection.code}`);
     game.start();
