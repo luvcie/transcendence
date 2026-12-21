@@ -136,7 +136,9 @@ export class ArenaInput {
 
   /** Tells the input the predicted weapon fired, which spends a semi-auto trigger. */
   fired() {
-    this.triggerSpent = true;
+    // A click released before the tick that fired it leaves nothing to spend:
+    // the next click must fire again.
+    if (this.fireHeld) this.triggerSpent = true;
   }
 
   dispose() {

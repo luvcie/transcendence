@@ -236,7 +236,8 @@ class FxBatch {
     dx /= len; dy /= len; dz /= len;
     // Any vector not parallel to d gives a perpendicular basis.
     let px = -dz, py = 0, pz = dx;
-    if (Math.abs(dy) > 0.9) { px = 1; py = 0; pz = 0; }
+    // Straight up or down, or a zero-length beam (d = 0): use the x axis instead.
+    if (Math.abs(dy) > 0.9 || (dx === 0 && dz === 0)) { px = 1; py = 0; pz = 0; }
     const pl = Math.hypot(px, py, pz);
     px = (px / pl) * half; py = (py / pl) * half; pz = (pz / pl) * half;
     const qx = (dy * pz - dz * py), qy = (dz * px - dx * pz), qz = (dx * py - dy * px);
