@@ -8,6 +8,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { beamBasis } from "./beam";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { ARENA, CELL, EYE_OFFSET, PIECE_COLORS, PIECE_SHAPES, PLAYER_HALF_HEIGHT, WALL_CELLS, type PieceType } from "@42tris/tetraim";
@@ -231,16 +232,7 @@ class FxBatch {
 
   /** A square-section box from a to b; all 24 vertices of slot i. */
   private writeBeam(i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, half: number) {
-    let dx = bx - ax, dy = by - ay, dz = bz - az;
-    const len = Math.hypot(dx, dy, dz) || 1;
-    dx /= len; dy /= len; dz /= len;
-    // Any vector not parallel to d gives a perpendicular basis.
-    let px = -dz, py = 0, pz = dx;
-    // Straight up or down, or a zero-length beam (d = 0): use the x axis instead.
-    if (Math.abs(dy) > 0.9 || (dx === 0 && dz === 0)) { px = 1; py = 0; pz = 0; }
-    const pl = Math.hypot(px, py, pz);
-    px = (px / pl) * half; py = (py / pl) * half; pz = (pz / pl) * half;
-    const qx = (dy * pz - dz * py), qy = (dz * px - dx * pz), qz = (dx * py - dy * px);
+    const { p: [px, py, pz], q: [qx, qy, qz] } = beamBasis(ax, ay, az, bx, by, bz, half);
     const corner = (end: number, s: number, t: number): [number, number, number] => {
       const ox = end ? bx : ax, oy = end ? by : ay, oz = end ? bz : az;
       return [ox + px * s + qx * t, oy + py * s + qy * t, oz + pz * s + qz * t];
