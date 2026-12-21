@@ -46,7 +46,7 @@ export function createApp(options: ServerOptions = {}) {
     .onBeforeHandle(({ request, server }) => {
       const origin = request.headers.get("origin");
       const url = new URL(request.url);
-      if (url.pathname.startsWith(TETRAIM_PREFIX + "/") && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      if (url.pathname.startsWith(TETRAIM_PREFIX + "/")) {
         if (origin && origin !== url.origin && !allowed.has(origin)) return new Response("ORIGIN_REJECTED", { status: 403 });
         return;
       }
