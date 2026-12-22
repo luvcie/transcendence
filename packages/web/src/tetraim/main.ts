@@ -103,16 +103,22 @@ function renderBindings() {
   tetrisHint.textContent = tetrisHintText(settings.bindings);
 }
 
-let skinState: Promise<SkinState> | undefined;
+let skinState: Promise<SkinState | undefined> | undefined;
 /**
  * The skin chosen on the site's settings page, loaded once per page. Tiles use
- * Classic colours until it has loaded; the board redraws when it has.
+ * Classic colours until it has loaded; the board redraws when it has. If the
+ * skin code can't be loaded, the match still starts in Classic colours, and
+ * the next match tries again.
  */
-function siteSkins(): Promise<SkinState> {
+function siteSkins(): Promise<SkinState | undefined> {
   return skinState ??= import("../skin-state").then(({ SkinState }) => {
     const skins = new SkinState(() => localStorage);
     void skins.select(skins.preferences.active, false);
     return skins;
+  }, error => {
+    console.error(error);
+    skinState = undefined;
+    return undefined;
   });
 }
 
@@ -204,8 +210,8 @@ async function startSession(mode: JoinMode) {
     cleanup.push(() => input.dispose());
     const hud = new ArenaHud(arena);
     cleanup.push(() => { arena.querySelector("[data-feed]")!.replaceChildren(); });
-    const tetrisPanel = new TetrisPanel(arena.querySelector<HTMLElement>("[data-tetris]")!, () => skins.loaded);
-    cleanup.push(skins.subscribeLoaded(() => tetrisPanel.invalidate()));
+    const tetrisPanel = new TetrisPanel(arena.querySelector<HTMLElement>("[data-tetris]")!, () => skins?.loaded);
+    if (skins) cleanup.push(skins.subscribeLoaded(() => tetrisPanel.invalidate()));
     const audio = new ArenaAudio();
     cleanup.push(() => audio.dispose());
     let phase: Phase = "waiting";
