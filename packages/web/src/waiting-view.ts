@@ -16,7 +16,7 @@ export function renderOnlineWaiting(document: Document, session: Session): boole
       ctx.fillText("Waiting for a match", canvas.width / 2, canvas.height / 2);
     }
   }
-  for (const id of ["line-count", "combo-count", "b2b-count", "clear-result", "zen-status"]) {
+  for (const id of ["line-count", "combo-count", "b2b-count", "clear-label", "clear-power", "zen-status"]) {
     const element = document.querySelector(`#${id}`)!;
     element.textContent = "";
     element.removeAttribute("title");

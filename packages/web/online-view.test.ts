@@ -150,7 +150,7 @@ test("mounted opponent view renders settlement-required snapshots without restor
   expect(h.render()).toBe(false);
   const opponents = h.document.querySelector("[data-opponents]");
   expect(opponents.children).toHaveLength(1);
-  expect(opponents.children[0].children[1].textContent).toContain("b · 0 points");
+  expect(opponents.children[0].children[1].textContent).toContain("b, 0 points");
   expect(opponents.children[0].children[0].children[1].children[1].calls).toContain("tile");
   h.session.receive({ ...h.cp, serverSequence: 2 });
   expect(() => h.render()).not.toThrow();
@@ -164,7 +164,7 @@ test("disconnect retains boards; authoritative practice end clears all match pre
   h.render();
   const node = (selector: string) => h.document.querySelector(selector);
   const opponent = node("[data-opponents]").children[0];
-  for (const id of ["line-count", "combo-count", "b2b-count", "clear-result", "zen-status"]) node(`#${id}`).textContent = "old match";
+  for (const id of ["line-count", "combo-count", "b2b-count", "clear-label", "clear-power", "zen-status"]) node(`#${id}`).textContent = "old match";
   node("#b2b-value").setAttribute("data-charged", "");
   node("#b2b-value").setAttribute("style", "--surge-color: #00ffcc; --b2b-digits: 1");
   node("#surge-icon").hidden = false;
@@ -186,7 +186,7 @@ test("disconnect retains boards; authoritative practice end clears all match pre
   expect(node("[data-local-meter]").hidden).toBe(true);
   expect(node("#board").calls).toContain("Waiting for a match");
   for (const id of ["hold-preview", "next-preview"]) expect(node(`#${id}`).calls).toContain("clear");
-  for (const id of ["line-count", "combo-count", "b2b-count", "clear-result", "zen-status"]) expect(node(`#${id}`).textContent).toBe("");
+  for (const id of ["line-count", "combo-count", "b2b-count", "clear-label", "clear-power", "zen-status"]) expect(node(`#${id}`).textContent).toBe("");
   expect(node("#b2b-value").getAttribute("data-charged")).toBeNull();
   expect(node("#b2b-value").getAttribute("style")).toBeNull();
   expect(node("#surge-icon").hidden).toBe(false);
@@ -274,7 +274,7 @@ test("round and set results retain scores and only rematches offer readiness", (
         winner: "b", atMs: 0, reason: "forfeit", complete: phase === "setResult" } }] });
     h.view.update();
     expect(node("[data-result]").textContent).toContain("b wins");
-    expect(node("[data-scores]").children.map(c => c.textContent)).toEqual(["a (you): 0 · Finesse — · 0 faults · 0 pieces placed", "b: 0 · Finesse — · 0 faults · 0 pieces placed"]);
+    expect(node("[data-scores]").children.map(c => c.textContent)).toEqual(["a (you): 0, Finesse -, 0 faults, 0 pieces placed", "b: 0, Finesse -, 0 faults, 0 pieces placed"]);
     if (phase === "roundResult") {
       expect(node("[data-phase]").textContent).toBe("Next round in 3…");
       expect(node("[data-next-round]").textContent).toBe("Next round in 3…");
@@ -329,9 +329,9 @@ test.each(["round", "firstTo", "forfeit", "aborted"] as const)("pruned authorita
     view.update();
     const text = document.querySelector("[data-result]").textContent;
     const winner = net.a.session.name;
-    expect(text).toContain(result === "round" ? `Round: ${winner} wins · last player standing`
-      : result === "firstTo" ? `Set: ${winner} wins · first to 1`
-      : result === "forfeit" ? `Set: ${winner} wins · forfeit` : "Set: aborted; no winner · aborted");
+    expect(text).toContain(result === "round" ? `Round: ${winner} wins, last player standing`
+      : result === "firstTo" ? `Set: ${winner} wins, first to 1`
+      : result === "forfeit" ? `Set: ${winner} wins, forfeit` : "Set: aborted; no winner, aborted");
     expect(document.querySelector("[data-round-summary]").hidden).toBe(false);
     if (result === "round") {
       net.runUntil(() => net.aCheckpoint!.state!.round === 2, 5000);
@@ -360,8 +360,8 @@ test("multiplayer results use placed pieces independently of finesse evaluations
   h.session.receive({ ...h.cp, state, room: { ...h.cp.room, phase: "setResult", options: { ...h.cp.room.options, mode: "competitive" } },
     roundDurations: [{ round: 1, durationMs: 84385 }, { round: 2, durationMs: 2500 }] });
   h.view.update();
-  expect(h.document.querySelector("[data-scores]").children[0].textContent).toContain("Finesse 98.8% · 1 fault · 52 pieces placed");
-  expect(h.document.querySelector("[data-result]").textContent).toContain("Round 1: 1:24.385 · Round 2: 0:02.500");
+  expect(h.document.querySelector("[data-scores]").children[0].textContent).toContain("Finesse 98.8%, 1 fault, 52 pieces placed");
+  expect(h.document.querySelector("[data-result]").textContent).toContain("Round 1: 1:24.385, Round 2: 0:02.500");
   h.view.destroy();
 });
 

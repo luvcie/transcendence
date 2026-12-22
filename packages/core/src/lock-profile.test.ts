@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_HANDLING, FRAME_MS, Game, Input, LEAGUE_LOCK, Piece } from "./index";
+import { DEFAULT_HANDLING, FRAME_MS, Game, Input, LEAGUE_LOCK, Piece, SPAWN_Y } from "./index";
 
 function league() {
   const game = new Game(1, 500, 5, DEFAULT_HANDLING, 0, null, LEAGUE_LOCK);
@@ -75,7 +75,7 @@ test("league leaves pre-contact airborne actions unbudgeted and depth renewal on
   game.tick(30 * FRAME_MS);
   expect(game.saveState().state.lockResets).toBe(0);
   expect(game.saveState().state.rotationResets).toBe(0);
-  expect(game.saveState().state.lowestY).toBe(19);
+  expect(game.saveState().state.lowestY).toBe(SPAWN_Y + 1);
 });
 
 test("league locks after 30 frames, practice retains a full second", () => {
@@ -178,11 +178,11 @@ test("fifteenth reset clears the timer, sixteenth preserves it, 180 counts once"
 test("fractional depth renewal preserves blocked time and uses the old historical marker", () => {
   const g = league();
   const state = g.saveState();
-  Object.assign(state.state, { lockResets: 14, rotationResets: 14, leagueLockFrames: 12, lowestY: 18 });
+  Object.assign(state.state, { lockResets: 14, rotationResets: 14, leagueLockFrames: 12, lowestY: SPAWN_Y });
   g.restoreState(state, null);
   g.apply(Input.LeftUp, FRAME_MS / 4);
-  expect(g.y).toBe(18);
-  expect(g.saveState().state.lowestY).toBe(19);
+  expect(g.y).toBe(SPAWN_Y);
+  expect(g.saveState().state.lowestY).toBe(SPAWN_Y + 1);
   expect(g.saveState().state.lockResets).toBe(14);
   expect(g.saveState().state.leagueLockFrames).toBe(12);
   g.apply(Input.Rotate180, FRAME_MS / 4);
@@ -198,7 +198,7 @@ test("excess rotation adds distance once per Fall, including quarter frames and 
       for (let i = 0; i < rotations; i++) g.apply(Input.Rotate180, 0);
       g.apply(Input.LeftUp, duration * FRAME_MS);
       const state = g.saveState().state;
-      const distance = g.y - 18 + state.fallAcc / 500;
+      const distance = g.y - SPAWN_Y + state.fallAcc / 500;
       expect(distance).toBeCloseTo(duration / 30 + 0.5 * duration * (rotations - 30), 12);
       expect(state.rotationResets).toBe(0);
     }
@@ -303,7 +303,7 @@ test("rotation acceleration is additive to configured soft drop", () => {
   g.restoreState(state, null);
   g.apply(Input.LeftUp, FRAME_MS / 4);
   const expected = FRAME_MS / 4 / 500 + 0.25 / DEFAULT_HANDLING.sdarr + 0.25;
-  expect(g.y - 18 + g.saveState().state.fallAcc / 500).toBeCloseTo(expected, 12);
+  expect(g.y - SPAWN_Y + g.saveState().state.fallAcc / 500).toBeCloseTo(expected, 12);
 });
 
 test("fractional league lock deadlines make progress and terminal snapshots restore", () => {

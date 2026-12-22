@@ -15,6 +15,7 @@ import {
   LEAGUE_LOCK,
   MINOS,
   ROWS,
+  SPAWN_Y,
   canPlace,
   clearRows,
   place,
@@ -80,8 +81,8 @@ function candidates(game: GameState, strategy: "score" | "tower"): Candidate[] {
     if (shapes.has(shape)) continue;
     shapes.add(shape);
     for (let x = -3; x < width; x++) {
-      if (!canPlace(board, piece, rot, x, 18)) continue;
-      let y = 18;
+      if (!canPlace(board, piece, rot, x, SPAWN_Y)) continue;
+      let y = SPAWN_Y;
       while (canPlace(board, piece, rot, x, y + 1)) y++;
       const after = board.slice();
       place(after, piece, rot, x, y);

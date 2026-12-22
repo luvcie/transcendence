@@ -127,7 +127,7 @@ describe("TETR.IO+ skins", () => {
     for (const width of [4, 10, 12]) {
       const board = createBoard(width), hidden = ROWS - 20, output = canvas();
       const skin: LoadedSkin = { def: customSkin(url, 0), image: output.element, tile: 32, connected: true };
-      const ctx = { canvas: { width: width * 30, height: 600 }, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+      const ctx = { canvas: { width: width * 30, height: 720 }, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
         drawImage: (...args: unknown[]) => output.draws.push(args) } as unknown as CanvasRenderingContext2D;
       const view = { board, piece: Piece.T, rot: 0, x: 0, y: 0, starting: true, topOut: false };
       board[hidden * width + width - 1] = 1;

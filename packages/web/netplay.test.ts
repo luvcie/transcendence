@@ -81,7 +81,7 @@ test("real Eden sessions play, resume, undo, reset, finish a set and explicitly 
     await wait(() => a.room?.players.length === 2, "rejoin");
     for (const session of [a, b]) session.send({ type: "ready", ready: true, handling: DEFAULT_HANDLING });
     await wait(() => a.canPlay && b.canPlay, "competitive start");
-    for (let i = 0; i < 24 && a.room?.phase === "playing"; i++) {
+    for (let i = 0; i < 24 && a.room?.phase === "playing" && !a.prediction?.gameState().state.topOut; i++) {
       a.input(Input.HardDrop);
       await Bun.sleep(120);
     }

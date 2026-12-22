@@ -1,6 +1,6 @@
 import { Piece, type LockResult } from "@42tris/core";
 
-export const SOUND_EVENTS = ["hold", "linefall", "lock", "harddrop", "rotate", "success", "garbage", "b2b", "land", "move", "died", "ready", "go", "golive", "ding", "msg", "fault", "item", "pickup"] as const;
+export const SOUND_EVENTS = ["hold", "linefall", "lock", "harddrop", "rotate", "success", "garbage", "b2b", "land", "move", "died", "ready", "go", "golive", "ding", "msg", "fault", "item", "pickup", "clutch"] as const;
 export type SoundEvent = typeof SOUND_EVENTS[number];
 export const SCORE_EVENTS = ["SOFT_DROP", "HARD_DROP", "CLEAR1", "CLEAR2", "CLEAR3", "CLEAR4", "TSPIN_MINI", "TSPIN", "TSPIN_MINI_SINGLE", "TSPIN_SINGLE", "TSPIN_DOUBLE", "TSPIN_TRIPLE", "PERFECT_CLEAR", "COMBO", "CLEAR5"] as const;
 export type ScoreEvent = typeof SCORE_EVENTS[number];

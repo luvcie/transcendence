@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { canPlace, clearRows, COLS, createBoard, ROWS } from "./board";
 import { Game, Input } from "./game";
 import { DEFAULT_HANDLING } from "./handling";
-import { GARBAGE, Piece } from "./pieces";
+import { GARBAGE, Piece, SPAWN_Y } from "./pieces";
 import { classifySpin } from "./rules";
 
 function setCells(board: Uint8Array, cells: number[][]) {
@@ -128,7 +128,7 @@ test("actual downward travel after a rotation invalidates the spin", () => {
 
 test("lock events survive a top out and drain exactly once", () => {
   const g = new Game(108);
-  g.board.fill(Piece.J, 19 * COLS + 3, 19 * COLS + 7);
+  g.board.fill(Piece.J, (SPAWN_Y + 1) * COLS + 3, (SPAWN_Y + 1) * COLS + 7);
   g.y = 30;
   g.apply(Input.HardDrop, 12);
   expect(g.topOut).toBe(true);

@@ -1,10 +1,10 @@
-import { canPlace, GARBAGE, Input, type InputId, type LockResult, type PieceId } from "@42tris/core";
+import { canPlace, GARBAGE, Input, SPAWN_Y, type InputId, type LockResult, type PieceId } from "@42tris/core";
 import type { GameDisplay } from "./game-display";
 import { clearClips, type SoundClip, type SoundEvent, type SoundPack } from "./sound-pack";
 
 interface SoundFrame {
   x: number; y: number; rot: number; holdUsed: boolean; held: number | null;
-  starting: boolean; topOut: boolean; grounded: boolean; garbage: number;
+  starting: boolean; topOut: boolean; grounded: boolean; garbage: number; clutchCount: number;
 }
 
 export class GameSounds {
@@ -37,6 +37,7 @@ export class GameSounds {
       starting: game.starting, topOut: game.topOut,
       grounded: !game.starting && !game.topOut && !canPlace(game.board, game.piece, game.rot, game.x, game.y + 1),
       garbage: game.board.reduce((sum, cell) => sum + Number(cell === GARBAGE), 0),
+      clutchCount: game.clutchCount,
     };
     const pack = this.pack();
     if (this.identity !== identity || !this.previous) {
@@ -61,6 +62,9 @@ export class GameSounds {
     }
     const held = current.holdUsed && (!previous.holdUsed || previous.held !== current.held);
     if (held) { this.event("hold"); this.spawn(game.piece); }
+    if (!current.topOut && ((locked && current.clutchCount > previous.clutchCount) || (held && current.y < SPAWN_Y))) {
+      this.event("clutch");
+    }
     if (!locked && !held && !current.starting && !previous.starting && !current.topOut) {
       if (current.rot !== previous.rot) this.event("rotate");
       else if (current.x !== previous.x) this.event("move");

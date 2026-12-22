@@ -5,8 +5,8 @@ import { connectionMask, drawTile, pieceConnections, skinFrame } from "../tile-r
 
 const CELL = 13;
 const COLS = 10;
-/** Rows drawn: the 20 visible ones plus the two spawn rows above, shown dimmed. */
-const FIRST_ROW = SPAWN_Y;
+/** Rows drawn: the 20 visible ones plus four dimmed rows for spawns and clutch recovery. */
+const FIRST_ROW = SPAWN_Y - 1;
 const DRAWN_ROWS = ROWS - FIRST_ROW;
 const PREVIEW_CELL = 8;
 const SIDE = 4 * PREVIEW_CELL + 12;

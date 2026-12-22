@@ -13,6 +13,7 @@ export interface GameDisplay {
   readonly paused: boolean;
   readonly held: PieceId | null;
   readonly holdUsed: boolean;
+  readonly clutchCount: number;
   readonly stats: Readonly<ClearStats>;
   readonly finesse: FinesseStats;
   readonly lastClear: LockResult | null;
@@ -25,7 +26,7 @@ export function snapshotDisplay(snapshot: GameState): GameDisplay {
     board: copyBoardEdges(snapshot.board, Uint8Array.from(snapshot.board)), previews: snapshot.previews,
     piece: state.piece, rot: state.rot, x: state.x, y: state.y,
     starting: state.readyMs > 0, topOut: state.topOut, paused: state.paused,
-    held: state.held, holdUsed: state.holdUsed,
+    held: state.held, holdUsed: state.holdUsed, clutchCount: state.clutchCount,
     stats: snapshot.lastResult?.stats ?? INITIAL_STATS, finesse: snapshot.lastResult?.finesse ?? INITIAL_FINESSE,
     lastClear: snapshot.lastResult, zen: snapshot.zenEnabled,
   };
@@ -57,7 +58,7 @@ function surgeColor(b2b: number): string {
 function renderB2B(element: Element, { chainLength, b2b, surge }: Readonly<ClearStats>, value: Element): void {
   const charged = surge > 0;
   const count = String(b2b);
-  setText(element, chainLength === 0 ? "\u2014" : b2b === 0 ? "Ready" : !charged ? `×${count}` : count);
+  setText(element, chainLength === 0 ? "0" : b2b === 0 ? "Ready" : !charged ? `×${count}` : count);
   setAttributeIfChanged(element, "title", chainLength === 0
     ? "Clear a Quad, spin or all clear to start B2B."
     : b2b === 0 ? "Chain started. The next qualifying clear earns the B2B bonus." : `${b2b} back-to-back clears.`);
@@ -75,25 +76,29 @@ function renderB2B(element: Element, { chainLength, b2b, surge }: Readonly<Clear
   }
 }
 
+const CLUTCH_LABELS = ["", "Clutch", "Double Clutch", "Triple Clutch", "Quad Clutch", "Penta Clutch", "Hexa Clutch", "Hepta Clutch", "Octa Clutch", "Nona Clutch", "Deca Clutch"] as const;
+
 export function bindGameStats(root: ParentNode, prefix = "") {
   const lineCount = root.querySelector(`#${prefix}line-count`)!;
   const comboCount = root.querySelector(`#${prefix}combo-count`)!;
   const b2bCount = root.querySelector(`#${prefix}b2b-count`)!;
   const b2bValue = root.querySelector(`#${prefix}b2b-value`)!;
   const finesseCount = root.querySelector(`#${prefix}finesse-count`)!;
-  const clearResult = root.querySelector(`#${prefix}clear-result`)!;
+  const clearLabel = root.querySelector(`#${prefix}clear-label`)!;
+  const clearPower = root.querySelector(`#${prefix}clear-power`)!;
 
-  return (display: Pick<GameDisplay, "stats" | "finesse" | "lastClear">, sprint = false, compactFinesse = false) => {
+  return (display: Pick<GameDisplay, "stats" | "finesse" | "lastClear"> & { readonly clutchCount?: number }, sprint = false, compactFinesse = false) => {
     const { lines, combo } = display.stats;
     setText(lineCount, sprint ? `${lines} / 40` : String(lines));
     setText(comboCount, String(Math.max(0, combo)));
     renderB2B(b2bCount, display.stats, b2bValue);
     if (compactFinesse) {
       const accuracy = finesseAccuracy(display.finesse);
-      setText(finesseCount, accuracy === null ? "\u2014" : `${accuracy.toFixed(1)}%`);
+      setText(finesseCount, accuracy === null ? "N/A" : `${accuracy.toFixed(1)}%`);
     } else setText(finesseCount, finesseSummary(display.finesse));
     const result = display.lastClear;
     const labels: string[] = [];
+    let attack = 0;
     if (result) {
       const clear = ["", "Single", "Double", "Triple", "Quad"][result.rows.length];
       let spin = "";
@@ -104,9 +109,13 @@ export function bindGameStats(root: ParentNode, prefix = "") {
       const placement = [spin, clear].filter(Boolean).join(" ");
       if (placement) labels.push(placement);
       if (result.allClear) labels.push("All clear");
-      const attack = result.attacks.reduce((sum, packet) => sum + packet.lines, 0);
-      if (attack) labels.push(`Attack ${attack}`);
+      const clutch = display.clutchCount ?? 0;
+      if (result.rows.length > 0 && clutch > 0) {
+        labels.push(clutch <= 10 ? CLUTCH_LABELS[clutch] : `Clutch ×${clutch}`);
+      }
+      attack = result.attacks.reduce((sum, packet) => sum + packet.lines, 0);
     }
-    setText(clearResult, labels.join(" · "));
+    setText(clearLabel, labels.join("\n"));
+    setText(clearPower, attack ? String(attack) : "");
   };
 }

@@ -33,7 +33,7 @@ export function createMultiplayerBoard(document: Document) {
   meter.setAttribute("role", "meter"); meter.setAttribute("aria-valuemin", "0"); meter.setAttribute("aria-valuemax", "40");
   const fill = document.createElement("div"); fill.className = "garbage-fill"; meter.append(fill);
   const canvas = document.createElement("canvas");
-  canvas.width = 300; canvas.height = 600;
+  canvas.width = 300; canvas.height = 720;
   frame.append(meter, canvas);
   field.append(hold.panel, frame, next.panel);
   container.append(field, label);

@@ -6,7 +6,7 @@ import { MINOS, type PieceId } from "./pieces";
 import { RULES_VERSION } from "./rules";
 import { LEAGUE_LOCK, LOCK_RESET_LIMIT, lockDelay, validateLockProfile, type LockProfile } from "./lock-profile";
 
-export const GAME_STATE_VERSION = 5;
+export const GAME_STATE_VERSION = 6;
 
 export interface GameFields {
   piece: PieceId;
@@ -19,6 +19,8 @@ export interface GameFields {
   holdUsed: boolean;
   lastWasRotation: boolean;
   lastKickIndex: number;
+  lastWasClear: boolean;
+  clutchCount: number;
   lastNow: number;
   observedNow: number;
   fallAcc: number;
@@ -61,6 +63,7 @@ export interface GameState {
 
 const FIELD_KEYS = [
   "piece", "rot", "x", "y", "dealt", "topOut", "held", "holdUsed", "lastWasRotation", "lastKickIndex",
+  "lastWasClear", "clutchCount",
   "lastNow", "observedNow", "fallAcc", "lockElapsed", "leftHeld", "rightHeld", "direction", "moveAt",
   "softHeld", "softAt", "readyMs", "paused", "sequence",
   "lockResets", "groundedAt", "rotationResets", "lowestY",
@@ -148,10 +151,10 @@ export function readGameState(value: unknown): GameState {
   // A terminal timed lock can retain a few clock-scale rounding bits above 1000ms.
   const delay = lockDelay(s.config.lockProfile);
   const lockLimit = delay + (f.topOut ? 4 * Number.EPSILON * Math.max(delay, f.lastNow) : 0);
-  for (const key of ["topOut", "holdUsed", "lastWasRotation", "leftHeld", "rightHeld", "softHeld", "paused", "finesseInherited"] as const) {
+  for (const key of ["topOut", "holdUsed", "lastWasRotation", "lastWasClear", "leftHeld", "rightHeld", "softHeld", "paused", "finesseInherited"] as const) {
     requireState(typeof f[key] === "boolean");
   }
-  requireState(integer(f.finesseInputs) && integer(f.piece, 1, 7) && integer(f.rot, 0, 3) && integer(f.x, -3, width - 1) && integer(f.y, -3, 39)
+  requireState(integer(f.finesseInputs) && integer(f.clutchCount) && integer(f.piece, 1, 7) && integer(f.rot, 0, 3) && integer(f.x, -3, width - 1) && integer(f.y, -3, 39)
     && integer(f.lockResets, 0, LOCK_RESET_LIMIT) && integer(f.rotationResets, 0, 63) && integer(f.lowestY, -3, 39)
     && (f.groundedAt === null || (f.lastNow >= 0 && number(f.groundedAt, 0, f.lastNow)))
     && number(f.leagueOriginMs) && integer(f.leagueFrame, 1) && number(f.leaguePhase, 0, f.leagueFrame)

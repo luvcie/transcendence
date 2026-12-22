@@ -188,6 +188,8 @@ test("malformed state is rejected before mutating a target Game", () => {
     s => { s.state.lastNow = 1; s.state.observedNow = 0; },
     s => { s.state.moveAt = Infinity; }, s => { s.state.direction = -1; },
     s => { s.state.softHeld = true; }, s => { s.state.sequence = 0.5; },
+    s => { (s.state as unknown as Record<string, unknown>).lastWasClear = 1; },
+    s => { s.state.clutchCount = -1; }, s => { s.state.clutchCount = 1.5; }, s => { s.state.clutchCount = NaN; },
     s => { s.lastResult = undefined as unknown as null; },
     s => { s.events = [{ type: "restored", sequence: 1, atMs: 0 }]; },
   ];
@@ -313,4 +315,15 @@ test("missing and inconsistent held-control deadlines are rejected; charged ARR=
   charged.apply(Input.LeftDown, 0);
   expect(json(charged).state.moveAt).toBeNull();
   expect(Game.fromState(json(charged), null).saveState()).toEqual(charged.saveState());
+});
+
+test("a clutched I-piece at y = -1 survives a JSON round trip", () => {
+  const clutched = new Game(108);
+  Object.assign(clutched, { piece: Piece.I, rot: 0, x: 3, y: -1, lowestY: -1, lastWasClear: true, clutchCount: 2 });
+  const clutchedJson = json(clutched);
+  const restoredClutched = Game.fromState(clutchedJson, null);
+  expect(restoredClutched.saveState()).toEqual(clutchedJson);
+  expect(restoredClutched.y).toBe(-1);
+  expect(restoredClutched.lastWasClear).toBe(true);
+  expect(restoredClutched.clutchCount).toBe(2);
 });
