@@ -65,7 +65,10 @@ export function setupSounds(
       head.append(remove);
     }
     item.append(head);
-    if (def.id !== "silent") {
+    if (def.id === "ice-only") {
+      const status = document.createElement("p"); status.className = "hint";
+      status.textContent = "Only Marathon+ ice damage and shatter sounds."; item.append(status);
+    } else if (def.id !== "silent") {
       const row = document.createElement("div"); row.className = "sound-preview";
       row.setAttribute("role", "group"); row.setAttribute("aria-label", `Preview ${def.label}`);
       const pack = def.pack;

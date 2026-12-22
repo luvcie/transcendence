@@ -1,4 +1,4 @@
-import { GARBAGE, MINOS, type PieceId } from "./pieces";
+import { GARBAGE, ICE, MINOS, type PieceId } from "./pieces";
 import { boardEdges, pieceEdges } from "./board-edges";
 
 export const COLS = 10;
@@ -53,21 +53,62 @@ export function place(
   }
 }
 
-export function clearRows(board: Uint8Array): { rows: number[]; garbage: boolean } {
+export function isIceRow(board: Uint8Array, y: number, width = board.length / ROWS): boolean {
+  const start = y * width;
+  for (let x = 0; x < width; x++) {
+    if (board[start + x] === ICE) return true;
+  }
+  return false;
+}
+
+export function iceRowCount(board: Uint8Array, width = board.length / ROWS): number {
+  let count = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (!isIceRow(board, y, width)) break;
+    count++;
+  }
+  return count;
+}
+
+export function clearRows(board: Uint8Array): { rows: number[]; garbage: boolean; hitIce?: number[] } {
   const width = board.length / ROWS;
   const edges = boardEdges(board);
   const rows: number[] = [];
+  let hitIce: number[] | undefined;
+  let iceStart = ROWS;
   let garbage = false;
   let target = ROWS - 1;
   for (let y = ROWS - 1; y >= 0; y--) {
     const start = y * width;
     const row = board.subarray(start, start + width);
-    if (row.every(cell => cell !== 0)) {
+    const full = row.every(cell => cell !== 0);
+    if (full && !row.includes(ICE)) {
       rows.push(y);
       garbage ||= row.includes(GARBAGE);
       // Cut links before collapsing; newly adjacent fragments must not join.
       if (y > 0) for (let x = 0; x < width; x++) edges[(y - 1) * width + x] &= ~(2 | 32 | 64);
       if (target < ROWS - 1) for (let x = 0; x < width; x++) edges[(target + 1) * width + x] &= ~(8 | 16 | 128);
+    } else if (full) {
+      rows.push(y);
+      garbage = true;
+      if (!hitIce) {
+        hitIce = [];
+        iceStart = ROWS - iceRowCount(board, width);
+      }
+      if (y >= iceStart) hitIce.push(y - iceStart);
+      for (let x = 0; x < width; x++) {
+        if (board[start + x] !== ICE) {
+          board[start + x] = 0;
+          edges[start + x] = 0;
+          if (y > 0) edges[(y - 1) * width + x] &= ~(2 | 32 | 64);
+          if (target < ROWS - 1) edges[(target + 1) * width + x] &= ~(8 | 16 | 128);
+        }
+      }
+      if (target !== y) {
+        board.copyWithin(target * width, start, start + width);
+        edges.copyWithin(target * width, start, start + width);
+      }
+      target--;
     } else {
       if (target !== y) {
         board.copyWithin(target * width, start, start + width);
@@ -78,5 +119,6 @@ export function clearRows(board: Uint8Array): { rows: number[]; garbage: boolean
   }
   board.fill(0, 0, (target + 1) * width);
   edges.fill(0, 0, (target + 1) * width);
-  return { rows: rows.reverse(), garbage };
+  rows.reverse();
+  return hitIce ? { rows, garbage, hitIce: hitIce.reverse() } : { rows, garbage };
 }

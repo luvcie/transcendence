@@ -294,6 +294,7 @@ export function mountEmojiEditor(root: HTMLElement, skins: SkinState,
   const feedback = root.ownerDocument.querySelector("#game-view .game-feedback")!.cloneNode(true) as HTMLElement;
   feedback.querySelector("#sprint-clock")!.remove();
   feedback.querySelector("#zen-status")!.remove();
+  feedback.querySelector("#marathon-hud")?.remove();
   for (const element of feedback.querySelectorAll("[id]")) element.id = `editor-${element.id}`;
   playHud.append(feedback);
   const renderPlayStats = bindGameStats(feedback, "editor-");

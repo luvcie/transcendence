@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { COLS, DEFAULT_HANDLING, Game, Input, MINOS, Piece, ROWS, SPAWN_Y, spawnX, type PieceId } from "@42tris/core";
 import { SprintRecorder, verifySprintReplayExecution } from "@42tris/replay";
-import { Singleplayer, SINGLEPLAYER_MODES, formatTime, finesseSummary } from "./src/singleplayer";
+import { Singleplayer, SINGLEPLAYER_MODES, ICE_ROW_MAX_HP, formatTime, finesseSummary } from "./src/singleplayer";
 import { bindGameStats, snapshotDisplay } from "./src/game-display";
 import { GameSounds } from "./src/game-sounds";
 import { SprintPlayback } from "./src/sprint-playback";
@@ -23,23 +23,27 @@ function appFunction<Args extends unknown[] = number[]>(name: string, next: stri
   return new Function("context", `with (context) { ${js}; return ${name}; }`)(context) as (...args: Args) => void;
 }
 
-function harness(mode: "zen" | "sprint" = "sprint") {
+function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
   const document = new FakeDocument();
   let writes = 0;
   const node = (id: string) => document.querySelector(`#${id}`);
   const names = {
-    sprintClock: "sprint-clock", elapsedTime: "elapsed-time",
-    zenStatus: "zen-status", resultPanel: "sprint-result", watchReplayButton: "watch-replay-button",
+    sprintClock: "sprint-clock", clockLabel: "clock-label", elapsedTime: "elapsed-time",
+    zenStatus: "zen-status", resultPanel: "sprint-result", resultModeLabel: "result-mode-label", watchReplayButton: "watch-replay-button",
     navSettingsButton: "nav-settings-button", canvas: "board", holdCanvas: "hold-preview", nextCanvas: "next-preview",
     status: "status", countdownOverlay: "sprint-countdown",
     settingsDialog: "settings-dialog", pauseDialog: "pause-dialog", accountDialog: "account-dialog",
+    localMeter: "[data-local-meter]", marathonHud: "marathon-hud",
+    marathonLevelEl: "marathon-level", marathonStageEl: "marathon-stage", marathonGravityEl: "marathon-gravity",
+    marathonFrostWrap: "marathon-frost-wrap", marathonFrostEl: "marathon-frost", marathonIceWrap: "marathon-ice-wrap", marathonIceEl: "marathon-ice",
+    marathonCallout: "marathon-callout",
   };
   const solo = new Singleplayer(mode, 108, 0);
   const pressed = new Map();
   const context = {
     ...domUpdate, document, solo: solo as Singleplayer | SprintRecorder | null, display: solo.game,
     playback: null as SprintPlayback | null, online: null as Record<string, unknown> | null,
-    openingPlayback: false, SINGLEPLAYER_MODES, snapshotDisplay, formatTime, finesseSummary, ROWS, LETTERS: "_ZLOSIJT", SprintRecorder, sprintRecordingFor,
+    openingPlayback: false, SINGLEPLAYER_MODES, ICE_ROW_MAX_HP, snapshotDisplay, formatTime, finesseSummary, ROWS, LETTERS: "_ZLOSIJT", SprintRecorder, sprintRecordingFor,
     renderStats: bindGameStats(document as unknown as Document),
     pressed, inputMount: { clear: () => pressed.clear(), setTouchBlocked() {} },
     touchControls: {
@@ -56,16 +60,25 @@ function harness(mode: "zen" | "sprint" = "sprint") {
     replayControls: { flushSeek() {} }, guestName: { update() {} },
     gameSounds: { observe() {} }, observeSoloSounds() {}, restartOnFinesseFault() {},
     syncPlaybackControls() {}, onlineSoundIdentity: () => "checkpoint",
-    ...Object.fromEntries(Object.entries(names).map(([name, id]) => [name, node(id)])),
+    ...Object.fromEntries(Object.entries(names).map(([name, id]) => [name, id.startsWith("[") ? document.querySelector(id) : node(id)])),
   };
   node("sprint-result").hidden = true;
+  node("marathon-hud").hidden = true;
+  node("marathon-callout").hidden = true;
+  node("marathon-frost-wrap").hidden = true;
+  node("marathon-ice-wrap").hidden = true;
+  node("clock-label").textContent = "Sprint";
+  node("result-mode-label").textContent = "Sprint 40L";
+  const meter = document.querySelector("[data-local-meter]");
+  meter.hidden = true;
+  meter.setAttribute("aria-valuenow", "0");
   const styleValues = new Map<string, string>();
   Object.assign(node("game-view"), { style: {
     getPropertyValue: (name: string) => styleValues.get(name) ?? "",
     setProperty(name: string, value: string) { writes++; styleValues.set(name, value); },
   } });
   for (const id of [...Object.values(names), "sprint-result-title", "result-time", "result-lines", "result-pieces", "result-finesse"]) {
-    const element = node(id);
+    const element = id.startsWith("[") ? document.querySelector(id) : node(id);
     for (const key of ["textContent", "hidden", "disabled"] as const) {
       let value = element[key];
       Object.defineProperty(element, key, { get: () => value, set(next) { writes++; value = next; } });
@@ -302,7 +315,7 @@ test.each(["complete", "failed"])("%s results keep text, focus and repeated refr
   h.context.pressed.set("Space", "drop");
   h.refresh();
   expect(h.node("sprint-result").hidden).toBe(false);
-  expect(h.node("sprint-result-title").textContent).toBe(outcome === "complete" ? "Sprint complete" : "Topped out");
+  expect(h.node("sprint-outcome").textContent).toBe(outcome === "complete" ? "Sprint complete" : "Topped out");
   expect(h.node("result-time").textContent).toBe("0:12.345");
   expect(h.node("result-lines").textContent).toBe(`40 / 40 lines cleared${outcome === "failed" ? ". Attempt failed." : ""}`);
   expect(h.node("result-pieces").textContent).toBe("102 pieces placed");
@@ -405,6 +418,116 @@ test("Sprint replay playback, seeking and exit restore the live result and repla
   expect(h.node("result-time").textContent).toBe(formatTime(run.result!.elapsedMs));
   expect(h.node("elapsed-time").textContent).toBe(formatTime(run.elapsedMs));
   expect(h.node("finesse-count").textContent).toBe(finesseSummary(run.game.finesse));
+});
+
+test("Marathon+ HUD, local garbage meter, callout, zero-write stability, and result panel", () => {
+  const h = harness("marathon");
+  h.refresh();
+  h.render();
+  expect(h.node("sprint-clock").hidden).toBe(false);
+  expect(h.node("clock-label").textContent).toBe("Time");
+  expect(h.node("zen-status").hidden).toBe(false);
+  expect(h.node("zen-status").textContent).toBe("Make your first move to begin.");
+  expect(h.node("marathon-hud").hidden).toBe(false);
+  expect(h.node("marathon-level").textContent).toBe("0");
+  expect(h.node("marathon-stage").textContent).toBe("1");
+  expect(h.node("marathon-gravity").textContent).toBe("0.02");
+  expect(h.node("marathon-frost-wrap").hidden).toBe(true);
+  expect(h.context.localMeter.hidden).toBe(false);
+  expect(h.context.localMeter.getAttribute("aria-valuenow")).toBe("0");
+  expect(h.context.localMeter.getAttribute("data-phase")).toBe("travel");
+  expect(h.context.localMeter.getAttribute("data-windup")).toBe("false");
+
+  const before = h.writes();
+  for (let i = 0; i < 5; i++) { h.refresh(); h.render(); }
+  expect(h.writes()).toBe(before);
+
+  // Switching away from Marathon+ while pendingGarbage === 0 still clears data-phase/data-windup
+  const marathonSolo = h.context.solo!;
+  h.context.solo = new Singleplayer("sprint", 108, 0);
+  h.context.display = h.context.solo.game;
+  h.refresh();
+  expect(h.context.localMeter.hidden).toBe(true);
+  expect(h.context.localMeter.getAttribute("data-phase")).toBeNull();
+  expect(h.context.localMeter.getAttribute("data-windup")).toBeNull();
+  const afterClear = h.writes();
+  h.refresh();
+  expect(h.writes()).toBe(afterClear);
+
+  // Restore Marathon+ and verify status hides, clears unlock the Frost countdown, and results format Marathon+
+  h.context.solo = marathonSolo;
+  h.context.display = marathonSolo.game;
+  h.refresh();
+  h.context.solo!.apply(Input.HardDrop, 100);
+  h.context.solo!.tick(8000);
+  h.refresh();
+  expect(h.node("zen-status").hidden).toBe(true);
+  expect(h.node("marathon-level").textContent).toBe("0");
+  expect(h.node("marathon-frost-wrap").hidden).toBe(true);
+
+  for (let i = 0; i < 10; i++) {
+    const game = marathonSolo.game;
+    game.board.fill(0);
+    game.board.fill(Piece.L, (ROWS - 4) * COLS);
+    for (let y = ROWS - 4; y < ROWS; y++) game.board[y * COLS + 4] = 0;
+    Object.assign(game, { piece: Piece.I, rot: 1, x: 2, y: SPAWN_Y });
+    marathonSolo.apply(Input.HardDrop, 8100 + i * 100);
+  }
+  marathonSolo.tick(9100);
+  h.refresh();
+  expect(marathonSolo.marathon!.level).toBeGreaterThanOrEqual(300);
+  expect(h.node("marathon-frost-wrap").hidden).toBe(false);
+  expect(h.node("marathon-frost").textContent).toMatch(/^\d+s$/);
+
+  for (let t = 9200; !marathonSolo.result && t < 18000; t += 50) marathonSolo.apply(Input.HardDrop, t);
+  const result = marathonSolo.result!;
+  Object.assign(marathonSolo, { result: {
+    ...result, elapsedMs: 218368, stats: { ...result.stats, attack: 137 },
+    marathon: { ...result.marathon, stage: 6, maxB2b: 7, maxCombo: 3, tSpinDoubles: 4, quads: 9 },
+  } });
+  h.refresh();
+  expect(h.node("sprint-result").hidden).toBe(false);
+  expect(h.node("result-mode-label").textContent).toBe("Marathon+");
+  expect(h.node("marathon-result-score").hidden).toBe(false);
+  expect(h.node("sprint-outcome").hidden).toBe(true);
+  expect(h.node("result-points").textContent).toBe(String(result.marathon!.level));
+  expect(h.node("result-stage").textContent).toBe("6");
+  expect(h.node("result-grade").textContent).toBe(`Grade ${result.marathon!.grade}`);
+  expect(h.node("result-time").textContent).toBe("Time 3:38.368");
+  expect(h.node("marathon-result-stats").hidden).toBe(false);
+  expect(h.node("sprint-result-stats").hidden).toBe(true);
+  expect(h.node("result-attack").textContent).toBe("137");
+  expect(h.node("result-apm").textContent).toBe("37.6");
+  expect(h.node("result-max-b2b").textContent).toBe("7");
+  expect(h.node("result-max-combo").textContent).toBe("3");
+  expect(h.node("result-t-spin-doubles").textContent).toBe("4");
+  expect(h.node("result-quads").textContent).toBe("9");
+  expect(h.node("watch-replay-button").hidden).toBe(true);
+
+  Object.assign(marathonSolo, { result: { ...result, elapsedMs: 0 } });
+  h.node("sprint-result").hidden = true;
+  h.refresh();
+  expect(h.node("result-apm").textContent).toBe("N/A");
+
+  // Switching back to Sprint hides marathon HUD & local garbage meter and restores Sprint labels
+  h.context.solo = new Singleplayer("sprint", 108, 0);
+  h.context.display = h.context.solo.game;
+  h.node("sprint-result").hidden = true;
+  h.refresh();
+  expect(h.node("marathon-hud").hidden).toBe(true);
+  expect(h.context.localMeter.hidden).toBe(true);
+  expect(h.context.localMeter.getAttribute("data-phase")).toBeNull();
+  expect(h.context.localMeter.getAttribute("data-windup")).toBeNull();
+  expect(h.node("clock-label").textContent).toBe("Sprint");
+  for (let t = 100; !h.context.solo.result && t < 3000; t += 100) h.context.solo.apply(Input.HardDrop, t);
+  h.refresh();
+  expect(h.node("sprint-result").hidden).toBe(false);
+  expect(h.node("marathon-result-score").hidden).toBe(true);
+  expect(h.node("sprint-outcome").hidden).toBe(false);
+  expect(h.node("result-grade").textContent).toBe("");
+  expect(h.node("marathon-result-stats").hidden).toBe(true);
+  expect(h.node("sprint-result-stats").hidden).toBe(false);
+  expect(h.node("watch-replay-button").hidden).toBe(false);
 });
 
 test("GameSounds triggers clutch event on post-clear clutch spawn and hold clutch spawn", () => {

@@ -16,6 +16,24 @@ function ModeIcon(props: { piece: PieceId; rotation?: number }) {
   return <canvas class="mode-icon" data-piece={props.piece} data-rotation={props.rotation ?? 0} aria-hidden="true" />;
 }
 
+function DirectMode(props: {
+  mode: SingleplayerMode;
+  name: string;
+  description: string;
+  piece: PieceId;
+  chooseMode: HomeActions["chooseMode"];
+}) {
+  return <Button id={`${props.mode}-card-front`} appearance="card" class="mode-card-front"
+    data-mode={props.mode} onClick={() => { void props.chooseMode(props.mode); }}>
+    <ModeIcon piece={props.piece} />
+    <span class="u-grid u-gap-[4px]">
+      <span class="u-card-title">{props.name}</span>
+      <span class="home-card-description u-leading-[1.5]">{props.description}</span>
+    </span>
+    <span class="u-text-ui-accent" aria-hidden="true">→</span>
+  </Button>;
+}
+
 function PlannedMode(props: { name: string; description: string; piece: PieceId }) {
   const id = createUniqueId();
 
@@ -137,7 +155,7 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
     <section ref={singleplayer} class="u-grid u-grid-rows-subgrid u-row-span-5" aria-labelledby="home-title">
       <h2 id="home-title" class="menu-label" tabindex="-1" ref={heading => props.headingRef(heading)}>Singleplayer</h2>
       <span id="planned-mode-status" hidden>Planned</span>
-      <PlannedMode name="Marathon+" description="Fight for your life." piece={Piece.T} />
+      <DirectMode mode="marathon" name="Marathon+" description="Fight for your life." piece={Piece.T} chooseMode={props.actions.chooseMode} />
       <ModeCard mode="sprint" name="Sprint 40L" description="Clear 40 lines as fast as possible." piece={Piece.I} chooseMode={props.actions.chooseMode}>
         <CheckboxField id="sprint-reset-finesse" preference="resetOnFinesseFault" checked={options().sprint.resetOnFinesseFault}
           onChange={checked => props.preferences.setOption({ mode: "sprint", option: "resetOnFinesseFault", checked })}>

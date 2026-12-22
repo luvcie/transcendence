@@ -3,6 +3,7 @@ export const Piece = { Z: 1, L: 2, O: 3, S: 4, I: 5, J: 6, T: 7 } as const;
 export type PieceId = (typeof Piece)[keyof typeof Piece];
 
 export const GARBAGE = 8;
+export const ICE = 9;
 
 // spawn shapes as x y pairs inside the bounding box, row 0 is the top
 const SPAWN_SHAPES: Record<number, number[]> = {

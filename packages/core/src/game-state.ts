@@ -2,7 +2,7 @@ import { COLS, ROWS, validateBoardWidth } from "./board";
 import { copyBoardEdges } from "./board-edges";
 import type { GameEvent, LockResult } from "./game";
 import { FRAME_MS, validateHandling, type Handling } from "./handling";
-import { MINOS, type PieceId } from "./pieces";
+import { ICE, MINOS, type PieceId } from "./pieces";
 import { RULES_VERSION } from "./rules";
 import { LEAGUE_LOCK, LOCK_RESET_LIMIT, lockDelay, validateLockProfile, type LockProfile } from "./lock-profile";
 
@@ -139,12 +139,24 @@ export function readGameState(value: unknown): GameState {
   const width = s.config.width === undefined ? COLS : s.config.width;
   validateBoardWidth(width);
   requireState(s.version === GAME_STATE_VERSION && s.rulesVersion === RULES_VERSION
-    && cells(s.board, width * ROWS, 0, 8) && Array.isArray(s.previews) && s.previews.length > 0
+    && cells(s.board, width * ROWS, 0, ICE) && Array.isArray(s.previews) && s.previews.length > 0
     && cells(s.previews, s.previews.length, 1, 7) && record(s.bag)
     && integer(s.bag.rng, -0x80000000, 0x7fffffff) && cells(s.bag.pieces, 7, 1, 7)
     && new Set(s.bag.pieces).size === 7 && integer(s.bag.index, 0, 7)
     && record(s.config) && number(s.config.gravityMs, Number.MIN_VALUE) && record(s.config.handling)
     && record(s.state) && typeof s.zenEnabled === "boolean" && typeof s.settlementRequired === "boolean");
+  // Ice is a contiguous stack at the bottom, with one open hole per row.
+  const firstIce = s.board.indexOf(ICE);
+  if (firstIce !== -1) {
+    for (let start = firstIce - firstIce % width; start < s.board.length; start += width) {
+      let holes = 0;
+      for (let i = start; i < start + width; i++) {
+        if (s.board[i] === 0) holes++;
+        else requireState(s.board[i] === ICE);
+      }
+      requireState(holes === 1);
+    }
+  }
   validateHandling(s.config.handling);
   validateLockProfile(s.config.lockProfile);
   const f = s.state;

@@ -312,6 +312,27 @@
       .board-frame > canvas { position: absolute; left: 0; bottom: 0; }
       .garbage-meter { position: absolute; right: calc(100% + 3px); top: 0; bottom: 0; margin: 0; width: 7px; background: #292929; border: 1px solid #555; }
       .garbage-fill { position: absolute; bottom: 0; width: 100%; height: var(--garbage, 0%); background: #ef5350; }
+      .garbage-meter[data-phase="travel"] .garbage-fill { background: #eab308; opacity: .7; }
+      .garbage-meter[data-phase="caution"] .garbage-fill { background: #facc15; }
+      .garbage-meter[data-phase="danger"] .garbage-fill { background: #fb923c; }
+      .garbage-meter[data-phase="spawn"] .garbage-fill { background: #ef5350; }
+      .garbage-meter[data-windup="true"] { border-color: #f97316; box-shadow: 0 0 8px #f97316aa; }
+      @keyframes windup-pulse { from { border-color: #f97316; } to { border-color: #fef08a; } }
+      @media (prefers-reduced-motion: no-preference) { .garbage-meter[data-windup="true"] { animation: windup-pulse .6s ease-in-out infinite alternate; } }
+      .marathon-callout:not([hidden]) {
+        position: absolute; left: 8px; right: 8px; top: 26%; z-index: 1; pointer-events: none;
+        padding: 6px 10px; border: 1px solid #22d3ee; background: #0e1c21dd; color: #e0f7fa;
+        font-size: clamp(11px, 2.2vw, 14px); font-weight: bold; letter-spacing: .08em; text-align: center;
+      }
+      .marathon-hud:not([hidden]) {
+        margin: 8px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px;
+        font-size: 12px; font-variant-numeric: tabular-nums;
+      }
+      .marathon-hud div { display: flex; justify-content: center; align-items: baseline; gap: .45em; }
+      .marathon-hud dt { font-size: .85em; text-transform: uppercase; }
+      .marathon-hud dd { margin: 0; }
+      #marathon-level { font-weight: bold; }
+      #marathon-ice { color: #7dd3fc; }
       .match-stage > [data-opponents] { display: none; }
       main.match-active { container-type: inline-size; }
       .match-active .game-layout { --board: min(300px, calc((100cqw - 68px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / var(--board-aspect))); }
@@ -714,10 +735,28 @@
         .replay-actions label { justify-content: space-between; }
         #replay-exit { margin-left: 0; }
       }
-      #sprint-result { position: absolute; inset: 0; z-index: 1; background: #111e; display: grid; place-items: center; overflow-y: auto; padding: 20px; }
-      .result-panel { width: min(460px, 100%); padding: 28px; border: 1px solid #555; background: #181818; }
-      .result-panel h2 { font-size: 24px; margin: 16px 0; }
-      #result-time { color: #22d3ee; font-size: clamp(28px, 5vw, 40px); margin: 20px 0; }
+      #sprint-result { position: absolute; inset: 0; z-index: 2; background: #111e; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow-y: auto; padding: min(4vw, 20px); }
+      .result-panel { width: min(460px, 100%); padding: min(5vw, 28px); border: 1px solid #555; background: var(--ui-surface); }
+      .result-panel h2 { font-size: clamp(18px, 5vw, 24px); margin: 16px 0; text-wrap: balance; }
+      .result-panel:has(#marathon-result-score:not([hidden])) #result-mode-label { text-align: center; }
+      #marathon-result-score, .result-clock:has(#result-grade:not(:empty)) {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 144px)); justify-content: center;
+        column-gap: 12px; text-align: center; font-variant-numeric: tabular-nums;
+      }
+      #marathon-result-score { font-size: 14px; font-weight: normal; }
+      #marathon-result-score strong { display: block; font-size: clamp(30px, 9vw, 44px); color: var(--ui-accent); }
+      .result-clock { color: var(--ui-muted); margin: 20px 0; }
+      #result-grade:empty + #result-time { font-size: clamp(24px, 7vw, 40px); color: var(--ui-accent); }
+      #result-grade:empty { display: none; }
+      #marathon-result-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18ch), 1fr)); gap: 10px 20px; padding-block: 16px; border-block: 1px solid var(--ui-divider); }
+      #marathon-result-stats div { display: flex; justify-content: space-between; gap: 6px; }
+      #marathon-result-stats dt { color: var(--ui-muted); }
+      #marathon-result-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+      @container (width < 380px) {
+        .result-clock { margin: 12px 0; }
+        #marathon-result-stats { grid-template-columns: 1.1fr 1fr; gap: 6px 12px; padding-block: 10px; font-size: 12px; }
+        .result-panel .actions { margin-top: 12px; }
+      }
       @media (max-width: 480px), (max-height: 650px) {
         #home-view { padding: 24px 0; }
       }
@@ -902,6 +941,17 @@
             :is(main[data-view=solo], main.match-active:has(:where(#online:not([hidden]))), #editor-play-hud) .game-stats div { flex-direction: column; gap: 0; grid-column: 1; align-self: end; margin-top: 4px; }
             :is(main[data-view=solo], main.match-active:has(:where(#online:not([hidden]))), #editor-play-hud) .game-stats dt { font-size: .85em; text-transform: uppercase; }
             main[data-view=solo] #sprint-clock { grid-row: 5; }
+            main[data-view=solo] #marathon-hud:not([hidden]) {
+              grid-column: 1; grid-row: 3; align-self: start; margin-top: 2px;
+              display: grid; gap: 2px; padding-inline: 2px; font-size: inherit;
+            }
+            @media (max-height: 640px) {
+              main[data-view=solo] .game-footer:has(#marathon-hud:not([hidden])) {
+                row-gap: 2px;
+                & .game-stats > div, & #marathon-hud { margin-top: 0; }
+                & #marathon-hud { display: flex; gap: 0 1em; }
+              }
+            }
             :is(main[data-view=solo], #editor-play-hud) .lines-stat { grid-row: 6; }
             :is(main[data-view=solo], #editor-play-hud) .game-stats :is(.combo-stat, .finesse-stat) { grid-column: 3; }
             :is(main[data-view=solo], main.match-active:has(:where(#online:not([hidden]))), #editor-play-hud) .game-stats .combo-stat { grid-row: 5; }
@@ -1188,7 +1238,29 @@
             text-wrap: balance; pointer-events: auto;
           }
         }
+        @container (height >= 594px) {
+          main[data-view=solo] .game-layout .game-readouts:has(#marathon-hud:not([hidden])) {
+            grid-template-rows: var(--hud-hold-end) 1fr auto 1fr auto minmax(3lh, auto);
+            & #marathon-hud {
+              grid-area: 3 / 1; display: grid; margin: 0; gap: 4px;
+              font-size: inherit; pointer-events: auto;
+            }
+            @container (height >= 700px) {
+              & #marathon-hud > :first-child { flex-direction: column; align-items: center; gap: 0; }
+              & #marathon-level { font-size: 1.25em; }
+            }
+            @container (height < 700px) {
+              & #marathon-hud, & .clear-result { font-size: 12px; gap: 2px; }
+            }
+            & .clear-result { grid-row: 4; }
+            & :is(#sprint-clock, .combo-stat) { grid-row: 5; }
+            & :is(.lines-stat, .finesse-stat) { grid-row: 6; }
+          }
+        }
         @container (height < 594px) {
+          .game-feedback:has(#zen-status:not([hidden])) #marathon-hud:not([hidden]) + .clear-result {
+            display: none;
+          }
           main:not([data-replay]) .game-layout .game-readouts {
             display: block; height: auto;
             & .game-stats {
@@ -1403,7 +1475,34 @@
       <section id="match-replay-host" hidden aria-label="Competitive replay boards"></section>
       <section id="game-view" hidden aria-label="Gameplay" tabindex="-1">
       <section id="sprint-result" hidden aria-labelledby="sprint-result-title">
-        <div class="result-panel"><p class="menu-label">Sprint 40L</p><h2 id="sprint-result-title" tabindex="-1"></h2><p id="result-time"></p><p id="result-lines"></p><p id="result-pieces"></p><p id="result-finesse" class="hint"></p><div class="actions"><button id="watch-replay-button" disabled>Preparing replay…</button><button id="retry-button" class="primary">Retry</button><button id="result-home-button">Mode selection</button></div></div>
+        <div class="result-panel">
+          <p id="result-mode-label" class="menu-label">Sprint 40L</p>
+          <h2 id="sprint-result-title" tabindex="-1">
+            <span id="sprint-outcome"></span>
+            <span id="marathon-result-score" hidden>
+              <span>Points <strong id="result-points"></strong></span>
+              <span>Stage <strong id="result-stage"></strong></span>
+            </span>
+          </h2>
+          <p class="result-clock"><span id="result-grade"></span><span id="result-time"></span></p>
+          <div id="sprint-result-stats"><p id="result-lines"></p><p id="result-pieces"></p></div>
+          <dl id="marathon-result-stats" hidden>
+            <div><dt>Attack</dt><dd id="result-attack"></dd></div>
+            <div><dt title="Attack per minute">APM</dt><dd id="result-apm"></dd></div>
+            <div><dt>Lines</dt><dd id="result-marathon-lines"></dd></div>
+            <div><dt>Pieces</dt><dd id="result-marathon-pieces"></dd></div>
+            <div><dt>Max B2B</dt><dd id="result-max-b2b"></dd></div>
+            <div><dt>Max combo</dt><dd id="result-max-combo"></dd></div>
+            <div><dt>T-spin doubles</dt><dd id="result-t-spin-doubles"></dd></div>
+            <div><dt>Quads</dt><dd id="result-quads"></dd></div>
+            <div><dt>Sent</dt><dd id="result-sent"></dd></div>
+            <div><dt>Canceled</dt><dd id="result-canceled"></dd></div>
+            <div><dt>Ice shattered</dt><dd id="result-ice-shattered"></dd></div>
+            <div><dt>Received</dt><dd id="result-received"></dd></div>
+          </dl>
+          <p id="result-finesse" class="hint"></p>
+          <div class="actions"><button id="watch-replay-button" disabled>Preparing replay…</button><button id="retry-button" class="primary">Retry</button><button id="result-home-button">Mode selection</button></div>
+        </div>
       </section>
       <div class="game-layout">
       <div class="match-stage"><div class="playfield">
@@ -1411,7 +1510,7 @@
           <p>Hold</p>
           <canvas id="hold-preview" width="150" height="90" aria-label="Hold empty"></canvas>
         </aside>
-        <div class="board-frame"><div data-local-meter class="garbage-meter" hidden role="meter" aria-label="Your incoming garbage lines" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0"><div class="garbage-fill"></div></div><canvas id="board" width="300" height="720" aria-label="42tris playfield"></canvas><div id="sprint-countdown" hidden aria-live="polite"></div><div class="phone-match-info" data-match-status hidden role="status"></div></div>
+        <div class="board-frame"><div data-local-meter class="garbage-meter" hidden role="meter" aria-label="Your incoming garbage lines" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0"><div class="garbage-fill"></div></div><canvas id="board" width="300" height="720" aria-label="42tris playfield"></canvas><div id="marathon-callout" class="marathon-callout" hidden aria-live="polite"></div><div id="sprint-countdown" hidden aria-live="polite"></div><div class="phone-match-info" data-match-status hidden role="status"></div></div>
         <aside class="preview-panel">
           <p>Next</p>
           <canvas id="next-preview" width="150" height="450" aria-label="Next pieces"></canvas>
@@ -1419,7 +1518,7 @@
       </div><div data-opponents></div><button class="phone-match-info" data-opponent-cycle aria-label="Next opponent" hidden></button></div>
       <footer class="game-footer"><div class="game-feedback"><div class="game-readouts">
       <dl id="game-stats" class="game-stats" aria-label="Game statistics">
-        <div id="sprint-clock" hidden><dt>Sprint</dt><dd id="elapsed-time">0:00.000</dd></div>
+        <div id="sprint-clock" hidden><dt id="clock-label">Sprint</dt><dd id="elapsed-time">0:00.000</dd></div>
         <div class="lines-stat"><dt>Lines</dt><dd id="line-count">0</dd></div>
         <div class="combo-stat"><dt>Combo</dt><dd id="combo-count">0</dd></div>
         <div class="b2b-stat"><dt>B2B</dt>
@@ -1429,6 +1528,13 @@
           </dd>
         </div>
         <div class="finesse-stat"><dt>Finesse</dt><dd id="finesse-count">N/A</dd></div>
+      </dl>
+      <dl id="marathon-hud" class="marathon-hud" hidden aria-label="Marathon+ status">
+        <div><dt>Points</dt><dd id="marathon-level">0</dd></div>
+        <div><dt>Stage</dt><dd id="marathon-stage">1</dd></div>
+        <div><dt class="visually-hidden">Gravity</dt><dd><span id="marathon-gravity">0.02</span>G</dd></div>
+        <div id="marathon-frost-wrap" hidden><dt>Frost</dt><dd id="marathon-frost"></dd></div>
+        <div id="marathon-ice-wrap" hidden><dt>Ice</dt><dd id="marathon-ice">0</dd></div>
       </dl>
       <p class="clear-result" id="clear-result" role="status">
         <span class="clear-label" id="clear-label"></span>
@@ -1560,7 +1666,7 @@
       <label>Zen board width <select id="solo-width" aria-describedby="solo-width-help">
         <option value="12">12 wide</option><option value="11">11 wide</option><option value="10" selected>10 wide</option><option value="9">9 wide</option><option value="8">8 wide</option><option value="7">7 wide</option><option value="6">6 wide</option><option value="5">5 wide</option><option value="4">4 wide</option>
       </select></label>
-      <p id="solo-width-help" class="hint">Applies to your next Zen game. Sprint always uses 10 columns.</p>
+      <p id="solo-width-help" class="hint">Applies to your next Zen game. Sprint and Marathon+ always use 10 columns.</p>
       </section>
       <section id="settings-skins" role="tabpanel" aria-labelledby="tab-skins" tabindex="0" hidden>
         <h2>Skins</h2>
