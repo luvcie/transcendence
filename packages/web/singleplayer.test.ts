@@ -252,3 +252,33 @@ test("rewinding a topped-out Zen board keeps the latest handling", () => {
   expect(run.undo(301)).toBe(true);
   expect(run.game.saveState().config.handling).toEqual(handling);
 });
+
+test("Marathon+ uses 10 columns, waits for first input, supports pause, and records MarathonResult on top-out", () => {
+  const run = new Singleplayer("marathon", 108, 500, DEFAULT_HANDLING, 6);
+  expect(run.game.width).toBe(10);
+  expect(run.game.zen).toBe(false);
+  expect(run.marathon).not.toBeNull();
+  expect(run.marathon!.grade).toBe("D");
+  expect(run.marathon!.level).toBe(0);
+
+  run.tick(10000);
+  expect(run.started).toBe(false);
+  expect(run.elapsedMs).toBe(0);
+
+  run.apply(Input.RotateCw, 10000);
+  expect(run.started).toBe(true);
+  run.tick(11000);
+  expect(run.elapsedMs).toBe(1000);
+
+  run.setPaused(true, 11100);
+  expect(run.paused).toBe(true);
+  run.tick(50000);
+  expect(run.elapsedMs).toBe(1100);
+  run.setPaused(false, 50000);
+  run.tick(50500);
+  expect(run.elapsedMs).toBe(1600);
+
+  for (let t = 50600; !run.result && t < 80000; t += 50) run.apply(Input.HardDrop, t);
+  expect(run.result?.outcome).toBe("failed");
+  expect(run.result?.marathon).toMatchObject({ level: 0, maxB2b: 0, maxCombo: 0, tSpinDoubles: 0, quads: 0 });
+});

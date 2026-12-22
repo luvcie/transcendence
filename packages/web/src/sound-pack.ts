@@ -4,6 +4,8 @@ export const SOUND_EVENTS = ["hold", "linefall", "lock", "harddrop", "rotate", "
 export type SoundEvent = typeof SOUND_EVENTS[number];
 export const SCORE_EVENTS = ["SOFT_DROP", "HARD_DROP", "CLEAR1", "CLEAR2", "CLEAR3", "CLEAR4", "TSPIN_MINI", "TSPIN", "TSPIN_MINI_SINGLE", "TSPIN_SINGLE", "TSPIN_DOUBLE", "TSPIN_TRIPLE", "PERFECT_CLEAR", "COMBO", "CLEAR5"] as const;
 export type ScoreEvent = typeof SCORE_EVENTS[number];
+export const ICE_DAMAGE = "builtin:ice-damage";
+export const ICE_SHATTER = "builtin:ice-shatter";
 export interface SoundClip { url: string; offset?: number; duration?: number }
 export interface SpecialSound { url: string; b2b?: boolean; combo?: number; override?: boolean }
 export interface ComboSprite { url: string; duration: number; spacing: number; cnt: number }

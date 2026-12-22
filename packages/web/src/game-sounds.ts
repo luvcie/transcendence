@@ -1,6 +1,8 @@
-import { canPlace, GARBAGE, Input, SPAWN_Y, type InputId, type LockResult, type PieceId } from "@42tris/core";
+import { canPlace, GARBAGE, Input, SPAWN_Y, type InputId, type LockResult, type MarathonHudState, type PieceId } from "@42tris/core";
 import type { GameDisplay } from "./game-display";
-import { clearClips, type SoundClip, type SoundEvent, type SoundPack } from "./sound-pack";
+import { clearClips, ICE_DAMAGE, ICE_SHATTER, type SoundClip, type SoundEvent, type SoundPack } from "./sound-pack";
+
+type MarathonSoundCounters = Pick<MarathonHudState, "iceDamaged" | "iceShattered" | "windupCount" | "frostWaves">;
 
 interface SoundFrame {
   x: number; y: number; rot: number; holdUsed: boolean; held: number | null;
@@ -13,9 +15,21 @@ export class GameSounds {
   private lastLock = 0;
   private lastFaults = 0;
   private died = false;
+  private marathon?: MarathonSoundCounters;
   constructor(private pack: () => SoundPack | undefined, private play: (clips: SoundClip[]) => void,
     private faultEnabled = () => true) {}
-  reset() { this.previous = undefined; this.identity = undefined; this.lastLock = 0; this.lastFaults = 0; this.died = false; }
+  reset() { this.marathon = undefined; this.previous = undefined; this.identity = undefined; this.lastLock = 0; this.lastFaults = 0; this.died = false; }
+  observeMarathon(current: MarathonSoundCounters) {
+    const previous = this.marathon;
+    this.marathon = current;
+    const iceHit = current.iceDamaged > (previous?.iceDamaged ?? 0) || current.iceShattered > (previous?.iceShattered ?? 0);
+    if (!this.pack()) return iceHit;
+    if (current.frostWaves > (previous?.frostWaves ?? 0)) this.event("garbage");
+    if (current.iceDamaged > (previous?.iceDamaged ?? 0)) this.play([{ url: ICE_DAMAGE }]);
+    if (current.iceShattered > (previous?.iceShattered ?? 0)) this.play([{ url: ICE_SHATTER }]);
+    if (current.windupCount > (previous?.windupCount ?? 0)) this.event("msg");
+    return iceHit;
+  }
   event(event: SoundEvent) {
     if (event === "fault" && !this.faultEnabled()) return;
     const url = this.pack()?.[event];
@@ -25,13 +39,13 @@ export class GameSounds {
     const url = this.pack()?.spawns?.["_ZLOSIJT"[piece]];
     if (url) this.play([{ url }]);
   }
-  lock(result: LockResult, input?: InputId) {
+  lock(result: LockResult, input?: InputId, iceHit = false) {
     const pack = this.pack();
     this.event(input === Input.HardDrop && pack?.harddrop ? "harddrop" : "lock");
     if (input === Input.HardDrop && pack?.scoring?.HARD_DROP) this.play([{ url: pack.scoring.HARD_DROP }]);
-    if (pack) this.play(clearClips(pack, result));
+    if (pack && !iceHit) this.play(clearClips(pack, result));
   }
-  observe(game: GameDisplay, identity: unknown, input?: InputId, playLocks = true) {
+  observe(game: GameDisplay, identity: unknown, input?: InputId, playLocks = true, iceHit = false) {
     const current: SoundFrame = {
       x: game.x, y: game.y, rot: game.rot, holdUsed: game.holdUsed, held: game.held,
       starting: game.starting, topOut: game.topOut,
@@ -57,7 +71,7 @@ export class GameSounds {
     const locked = result !== null && result.sequence > this.lastLock;
     if (locked) {
       this.lastLock = result.sequence;
-      if (playLocks) this.lock(result, input);
+      if (playLocks) this.lock(result, input, iceHit);
       if (!game.topOut) this.spawn(game.piece);
     }
     const held = current.holdUsed && (!previous.holdUsed || previous.held !== current.held);

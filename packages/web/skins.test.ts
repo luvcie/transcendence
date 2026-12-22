@@ -4,7 +4,7 @@ import { BUILTIN_SKINS, CLASSIC, customSkin, TETRIO_SKIN_DATABASE } from "./src/
 import { createSkinLoader, sheetTile, SKIN_CACHE_LIMIT, type LoadedSkin } from "./src/skin-loader";
 import { parseCustomSkinUrl, parseSkinPreferences, removeCustom } from "./src/skin-preferences";
 import { SkinState } from "./src/skin-state";
-import { COLORS, drawTile, pieceConnections, previewLayout } from "./src/tile-renderer";
+import { COLORS, drawIceTile, drawTile, pieceConnections, previewLayout } from "./src/tile-renderer";
 import { fakeFileCache } from "./test-file-cache";
 
 const a = "https://example.com/a.png", b = "https://example.com/b.png";
@@ -103,6 +103,40 @@ describe("sheet layout and rendering", () => {
     expect(fills).toHaveLength(8);
     expect(COLORS[Piece.L]).toBe("#f97316");
     expect(COLORS[Piece.O]).toBe("#eab308");
+  });
+
+  test("drawIceTile layers frost glaze and cracks over Classic or loaded skin garbage", () => {
+    const ops: string[] = [];
+    const strokes: string[] = [];
+    const ctx = {
+      fillStyle: "",
+      strokeStyle: "#000",
+      lineWidth: 1,
+      drawImage: () => ops.push("drawImage"),
+      fillRect: () => ops.push(`fillRect:${ctx.fillStyle}`),
+      strokeRect: () => ops.push("strokeRect"),
+      beginPath: () => ops.push("beginPath"),
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke: () => { ops.push("stroke"); strokes.push(String(ctx.strokeStyle)); },
+    } as unknown as CanvasRenderingContext2D;
+
+    // Intact ice row (hp === maxHp) on Classic: garbage fill + frost glaze + border, no cracks
+    drawIceTile(ctx, 0, 0, 30, 2, 39, 4, 4);
+    expect(ops[0]).toBe(`fillRect:${COLORS[8]}`);
+    expect(ops).toContain("strokeRect");
+    expect(strokes).toHaveLength(0);
+
+    // Damaged ice row (hp < maxHp) with a loaded skin: draws skin garbage sprite + glaze + shadow/highlight cracks
+    ops.length = 0;
+    strokes.length = 0;
+    const skin = { ...loaded(four), tile: 32 };
+    drawIceTile(ctx, 30, 0, 30, 3, 39, 1, 4, skin, 0, true, true);
+    expect(ops[0]).toBe("drawImage");
+    expect(ops).toContain("fillRect:rgba(185, 245, 255, 0.65)");
+    expect(strokes).toHaveLength(2);
+    expect(ctx.strokeStyle).toBe("#000");
+    expect(ctx.lineWidth).toBe(1);
   });
 });
 

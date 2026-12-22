@@ -1,12 +1,12 @@
 import { Bag } from "./bag";
 import { addFinesse, finessePlacement, INITIAL_FINESSE, type FinesseStats } from "./finesse";
 import { classifySpin, INITIAL_STATS, resolveClear, RULES_VERSION, type Attack, type ClearStats, type Spin } from "./rules";
-import { canPlace, clearRows, COLS, createBoard, place, validateBoardWidth } from "./board";
+import { canPlace, clearRows, COLS, createBoard, iceRowCount, place, ROWS, validateBoardWidth } from "./board";
 import { boardEdges, copyBoardEdges } from "./board-edges";
 import { copyEvent, copyLock, GAME_STATE_VERSION, readGameState, type GameState } from "./game-state";
 import { kicksFor } from "./kicks";
 import { DEFAULT_HANDLING, FRAME_MS, validateHandling, type Handling } from "./handling";
-import { GARBAGE, MINOS, SPAWN_Y, spawnX, type PieceId } from "./pieces";
+import { GARBAGE, ICE, MINOS, SPAWN_Y, spawnX, type PieceId } from "./pieces";
 import { LEAGUE_LOCK, LEAGUE_LOCK_DELAY_FRAMES, LOCK_RESET_LIMIT, MAX_GROUNDED_MS, PRACTICE_LOCK,
   PRACTICE_LOCK_DELAY_MS, lockDelay, validateLockProfile, type LockProfile } from "./lock-profile";
 
@@ -48,10 +48,16 @@ export interface PlacementSettlement {
   readonly x: number;
   readonly y: number;
   readonly rot: number;
+  readonly hitIce?: readonly number[];
 }
 
-/** Return incoming holes in insertion order, oldest row first. */
-export type SettlePlacement = (placement: PlacementSettlement) => readonly number[];
+export interface SettlementEffect {
+  readonly holes: readonly number[];
+  readonly removeIceRows?: readonly number[];
+}
+
+/** Return incoming holes in insertion order, oldest row first, or an effect object. */
+export type SettlePlacement = (placement: PlacementSettlement) => readonly number[] | SettlementEffect;
 
 export class Game {
   readonly rulesVersion = RULES_VERSION;
@@ -141,6 +147,54 @@ export class Game {
   get zen(): boolean { return this.zenEnabled; }
   get undoCount(): number { return this.history.length; }
   get holdLocked(): boolean { return this.holdUsed && !this.unlimitedHold; }
+  get gravity(): number { return this.gravityMs; }
+
+  setGravity(gravityMs: number): void {
+    this.requireOutsideSettlement();
+    if (!Number.isFinite(gravityMs) || gravityMs <= 0) throw new RangeError("Invalid gravity");
+    if (gravityMs !== this.gravityMs) {
+      this.fallAcc = Math.min(gravityMs, (this.fallAcc / this.gravityMs) * gravityMs);
+      this.gravityMs = gravityMs;
+    }
+  }
+
+  pushIceRows(holes: readonly number[]): void {
+    this.requireOutsideSettlement();
+    if (!Array.isArray(holes) || holes.length < 1
+      || !holes.every(hole => Number.isInteger(hole) && hole >= 0 && hole < this.width)) {
+      throw new RangeError("Ice row holes must be a non-empty array of valid column indices");
+    }
+    if (this.topOut) return;
+    let overflow = false;
+    const edges = boardEdges(this.board);
+    for (const hole of holes) {
+      overflow ||= this.board.subarray(0, this.width).some(cell => cell !== 0);
+      this.board.copyWithin(0, this.width);
+      this.board.fill(ICE, this.board.length - this.width);
+      this.board[this.board.length - this.width + hole] = 0;
+      edges.copyWithin(0, this.width);
+      edges.fill(0, edges.length - this.width);
+      for (let x = 0; x < this.width; x++) edges[x] &= ~(8 | 16 | 128);
+    }
+    if (overflow) {
+      this.topOut = true;
+      this.releaseInputs();
+      return;
+    }
+    if (!this.starting) {
+      const minos = MINOS[this.piece][this.rot];
+      const minY = -Math.min(minos[1], minos[3], minos[5], minos[7]);
+      while (this.y > minY && !canPlace(this.board, this.piece, this.rot, this.x, this.y)) this.y--;
+      if (!canPlace(this.board, this.piece, this.rot, this.x, this.y)) {
+        this.topOut = true;
+        this.releaseInputs();
+        return;
+      }
+      if (this.y < this.lowestY) this.lowestY = this.y;
+      this.noteGroundContact();
+      this.instantSoftDrop();
+    }
+  }
 
   saveState(): GameState {
     this.requireOutsideSettlement();
@@ -349,7 +403,7 @@ export class Game {
     const spin = classifySpin(this.board, this.piece, this.rot, this.x, this.y, this.lastWasRotation, this.lastKickIndex);
     const board = copyBoardEdges(this.board, this.board.slice());
     place(board, this.piece, this.rot, this.x, this.y);
-    const { rows, garbage } = clearRows(board);
+    const { rows, garbage, hitIce } = clearRows(board);
     const allClear = rows.length > 0 && board.every(cell => cell === 0);
     const { stats, attacks } = resolveClear(this.stats, { lines: rows.length, spin, allClear, garbage });
     const result: LockResult = Object.freeze({
@@ -359,11 +413,29 @@ export class Game {
         this.finesseInputs, this.finesseInherited || this.handling.das === 0, spin !== "none", this.handling.arr === 0)),
     });
     let holes: number[];
+    let removeIceRows: readonly number[] | undefined;
     this.inSettlement = true;
     try {
-      const incoming = this.settlement ? this.settlement(Object.freeze({ result, x: this.x, y: this.y, rot: this.rot })) : [];
-      if (!Array.isArray(incoming)) throw new RangeError("Settlement must return an array of hole columns");
-      holes = Array.from(incoming);
+      const incoming = this.settlement
+        ? this.settlement(Object.freeze(hitIce?.length
+          ? { result, x: this.x, y: this.y, rot: this.rot, hitIce: Object.freeze(hitIce) }
+          : { result, x: this.x, y: this.y, rot: this.rot }))
+        : [];
+      if (Array.isArray(incoming)) {
+        holes = Array.from(incoming);
+      } else if (incoming !== null && typeof incoming === "object" && Array.isArray((incoming as SettlementEffect).holes)) {
+        const effect = incoming as SettlementEffect;
+        holes = Array.from(effect.holes);
+        if (effect.removeIceRows !== undefined) {
+          if (!Array.isArray(effect.removeIceRows)
+            || !effect.removeIceRows.every(idx => Number.isSafeInteger(idx) && idx >= 0)) {
+            throw new RangeError("Settlement removeIceRows must be an array of nonnegative integers");
+          }
+          removeIceRows = effect.removeIceRows;
+        }
+      } else {
+        throw new RangeError("Settlement must return an array of hole columns or a settlement effect");
+      }
       if (!holes.every(hole => Number.isInteger(hole) && hole >= 0 && hole < this.width)) {
         throw new RangeError("Settlement must return hole columns within the board");
       }
@@ -375,16 +447,40 @@ export class Game {
     } finally {
       this.inSettlement = false;
     }
-    let overflow = false;
-    for (const hole of holes) {
-      overflow ||= board.subarray(0, this.width).some(cell => cell !== 0);
-      board.copyWithin(0, this.width);
-      board.fill(GARBAGE, board.length - this.width);
-      board[board.length - this.width + hole] = 0;
+    if (removeIceRows?.length) {
+      const iceStart = ROWS - iceRowCount(board, this.width);
+      const removeSet = new Set(removeIceRows);
       const edges = boardEdges(board);
-      edges.copyWithin(0, this.width);
-      edges.fill(0, edges.length - this.width);
-      for (let x = 0; x < this.width; x++) edges[x] &= ~(8 | 16 | 128);
+      let target = ROWS - 1;
+      for (let y = ROWS - 1; y >= 0; y--) {
+        if (removeSet.has(y - iceStart)) {
+          if (y > 0) for (let x = 0; x < this.width; x++) edges[(y - 1) * this.width + x] &= ~(2 | 32 | 64);
+          if (target < ROWS - 1) for (let x = 0; x < this.width; x++) edges[(target + 1) * this.width + x] &= ~(8 | 16 | 128);
+        } else {
+          if (target !== y) {
+            board.copyWithin(target * this.width, y * this.width, (y + 1) * this.width);
+            edges.copyWithin(target * this.width, y * this.width, (y + 1) * this.width);
+          }
+          target--;
+        }
+      }
+      board.fill(0, 0, (target + 1) * this.width);
+      edges.fill(0, 0, (target + 1) * this.width);
+    }
+    let overflow = false;
+    const ice = holes.length ? iceRowCount(board, this.width) : 0;
+    const normalEnd = (ROWS - ice) * this.width;
+    for (const hole of holes) {
+      overflow ||= ice >= ROWS || board.subarray(0, this.width).some(cell => cell !== 0);
+      if (normalEnd >= this.width) {
+        board.copyWithin(0, this.width, normalEnd);
+        board.fill(GARBAGE, normalEnd - this.width, normalEnd);
+        board[normalEnd - this.width + hole] = 0;
+        const edges = boardEdges(board);
+        edges.copyWithin(0, this.width, normalEnd);
+        edges.fill(0, normalEnd - this.width, normalEnd);
+        for (let x = 0; x < this.width; x++) edges[x] &= ~(8 | 16 | 128);
+      }
     }
     if (this.turn) {
       if (this.history.length === UNDO_LIMIT) this.history.shift();

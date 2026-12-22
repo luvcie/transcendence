@@ -11,6 +11,7 @@ export { GAME_STATE_VERSION, type GameState } from "./game-state";
 export * from "./handling";
 export * from "./rules";
 export * from "./lock-profile";
+export * from "./marathon-plus";
 export * from "./singleplayer";
 
 export function version(): string {

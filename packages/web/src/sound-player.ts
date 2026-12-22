@@ -1,4 +1,4 @@
-import { soundUrls, type SoundClip, type SoundPack } from "./sound-pack";
+import { ICE_DAMAGE, ICE_SHATTER, soundUrls, type SoundClip, type SoundPack } from "./sound-pack";
 import { MAX_TETRIO_EXPORT_BYTES, parseTetrioExport, tetrioClipSource, tetrioClipUrl, tetrioSoundPack, type SoundAtlas } from "./tetrio-sounds";
 import { externalFileKey, fetchExternalFile } from "./external-file";
 import { MAX_CACHED_PACK_BYTES, soundClips, soundExports, soundFileUrls, type SoundLoadMode } from "./sound-files";
@@ -12,7 +12,14 @@ const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const MAX_DECODED_BYTES = 64 * 1024 * 1024;
 const MAX_TETRIO_DECODED_BYTES = 256 * 1024 * 1024;
 
+const ICE_FILES = {
+  [ICE_DAMAGE]: ["/sounds/ice/damage-21.ogg", "/sounds/ice/damage-22.ogg", "/sounds/ice/damage-23.ogg", "/sounds/ice/damage-24.ogg"],
+  [ICE_SHATTER]: ["/sounds/ice/shatter-9.ogg"],
+};
+
 export class SoundPlayer {
+  private ice = new Map<string, AudioBuffer>();
+  private preparingIce?: Promise<void>;
   private context?: AudioContext;
   private gain?: GainNode;
   private cache = new Map<string, AudioBuffer>();
@@ -34,6 +41,13 @@ export class SoundPlayer {
       this.gain.connect(this.context.destination);
     }
     return this.context;
+  }
+  prepareIce() {
+    return this.preparingIce ??= Promise.allSettled(Object.values(ICE_FILES).flat().map(async url => {
+      if (this.ice.has(url)) return;
+      const bytes = await (this.fetchFile ?? fetchExternalFile)(url, MAX_AUDIO_BYTES);
+      this.ice.set(url, await this.audio().decodeAudioData(bytes));
+    })).then(() => { this.preparingIce = undefined; });
   }
   async unlock() {
     const context = this.audio();
@@ -258,10 +272,17 @@ export class SoundPlayer {
   play(clips: SoundClip[], loaded: LoadedSounds) {
     if (!this.context || this.context.state !== "running" || this.volume === 0) return;
     for (const clip of clips) {
-      const buffer = loaded.buffers.get(clip.url);
+      const ice = clip.url === ICE_DAMAGE || clip.url === ICE_SHATTER ? ICE_FILES[clip.url] : undefined;
+      let buffer = loaded.buffers.get(clip.url);
+      if (ice) {
+        const available = ice.filter(url => this.ice.has(url));
+        if (!available.length) continue;
+        buffer = this.ice.get(available[Math.floor(Math.random() * available.length)]);
+      }
       if (!buffer || (clip.offset ?? 0) >= buffer.duration) continue;
       if (this.sources.size >= 24) { const first = this.sources.values().next().value!; first.stop(); this.sources.delete(first); }
       const source = this.context.createBufferSource();
+      if (ice) source.playbackRate.value = 0.96 + Math.random() * 0.08;
       source.buffer = buffer; source.connect(this.gain!);
       source.onended = () => { this.sources.delete(source); source.disconnect(); };
       this.sources.add(source);

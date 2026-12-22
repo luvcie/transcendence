@@ -31,10 +31,11 @@ function result(overrides: Partial<LockResult> = {}): LockResult {
 
 describe("sound pack compatibility", () => {
   test("catalog retains the Jstris+ and Eddie packs alongside TETR.IO+ exports", () => {
-    expect(BUILTIN_SOUNDS.filter(def => !def.pack.tetrioPlus)).toHaveLength(34);
+    expect(BUILTIN_SOUNDS.filter(def => !def.pack.tetrioPlus)).toHaveLength(35);
     expect(BUILTIN_SOUNDS.filter(def => def.pack.tetrioPlus)).toHaveLength(29);
     expect(new Set(BUILTIN_SOUNDS.map(def => def.id)).size).toBe(BUILTIN_SOUNDS.length);
-    for (const def of BUILTIN_SOUNDS.slice(1)) {
+    expect(BUILTIN_SOUNDS.find(def => def.id === "ice-only")?.label).toBe("Ice only");
+    for (const def of BUILTIN_SOUNDS.filter(def => def.id !== "silent" && def.id !== "ice-only")) {
       expect(parseSoundPack(def.pack)).toEqual(def.pack);
       expect(soundUrls(def.pack).length).toBeGreaterThan(0);
       expect(def.source).toStartWith(def.pack.tetrioPlus ? "https://you.have.fail/tetrioplus/" : "https://github.com/");
@@ -291,18 +292,79 @@ describe("audio loading and playback", () => {
   });
   function audio() {
     const started: number[][] = [];
-    const sources: { stopped: boolean }[] = [];
+    const sources: { stopped: boolean; playbackRate: { value: number }; buffer: AudioBuffer | null }[] = [];
     const buffer = { length: 48000, numberOfChannels: 1, duration: 10 } as AudioBuffer;
     const context = { state: "running", destination: {}, resume: async () => {},
       createGain: () => ({ gain: { value: 0 }, connect() {} }),
       decodeAudioData: async () => buffer,
       createBufferSource: () => {
-        const source = { buffer: null, stopped: false, onended: null, connect() {}, disconnect() {}, start: (...args: number[]) => started.push(args), stop() { this.stopped = true; } };
+        const source = { buffer: null, playbackRate: { value: 1 }, stopped: false, onended: null, connect() {}, disconnect() {}, start: (...args: number[]) => started.push(args), stop() { this.stopped = true; } };
         sources.push(source); return source;
       },
     } as unknown as AudioContext;
     return { context, started, sources };
   }
+  test("Marathon ice sounds follow HP damage and destruction even across skipped frames", () => {
+    const played: SoundClip[] = [];
+    let enabled = true;
+    const sounds = new GameSounds(() => enabled ? pack : undefined, clips => played.push(...clips));
+    const counters = { frostWaves: 0, windupCount: 0, iceDamaged: 0, iceShattered: 0 };
+    sounds.observeMarathon(counters);
+    sounds.observeMarathon({ ...counters, iceDamaged: 1 });
+    sounds.observeMarathon({ ...counters, iceDamaged: 1 });
+    sounds.observeMarathon({ ...counters, iceDamaged: 1, iceShattered: 2 });
+    sounds.observeMarathon({ ...counters, iceDamaged: 3, iceShattered: 3 });
+    expect(played.map(clip => clip.url)).toEqual([
+      "builtin:ice-damage", "builtin:ice-shatter", "builtin:ice-damage", "builtin:ice-shatter",
+    ]);
+    enabled = false;
+    sounds.observeMarathon({ ...counters, iceDamaged: 4, iceShattered: 4 });
+    enabled = true;
+    sounds.observeMarathon({ ...counters, iceDamaged: 4, iceShattered: 4 });
+    expect(played).toHaveLength(4);
+    sounds.reset();
+    sounds.observeMarathon({ ...counters, iceDamaged: 1 });
+    expect(played).toHaveLength(5);
+  });
+  test("ice damage takes priority over overlapping line-clear effects", () => {
+    const played: SoundClip[] = [];
+    const icePack: SoundPack = { name: "test", lock: b, scoring: { CLEAR1: a } };
+    const sounds = new GameSounds(() => icePack, clips => played.push(...clips));
+    const initial = { frostWaves: 0, windupCount: 0, iceDamaged: 0, iceShattered: 0 };
+    sounds.observeMarathon(initial);
+    const iceHit = sounds.observeMarathon({ ...initial, iceDamaged: 1 });
+    sounds.lock(result({ rows: [39] }), undefined, iceHit);
+    expect(played.map(clip => clip.url)).toEqual(["builtin:ice-damage", b]);
+    played.length = 0;
+    sounds.lock(result({ rows: [39] }));
+    expect(played.map(clip => clip.url)).toEqual([b, a]);
+  });
+  test("ice clips vary in pitch and recording, tolerate a missing file and respect volume", async () => {
+    const { context, sources } = audio();
+    const urls: string[] = [];
+    context.decodeAudioData = async bytes => ({ duration: new Uint8Array(bytes)[0] } as AudioBuffer);
+    const player = new SoundPlayer(() => context, async url => {
+      if (url.endsWith("damage-22.ogg")) throw new Error("404");
+      urls.push(url);
+      return new Uint8Array([urls.length]).buffer;
+    });
+    await player.prepareIce();
+    const damage = [{ url: "builtin:ice-damage" }], shatter = [{ url: "builtin:ice-shatter" }];
+    const random = spyOn(Math, "random").mockReturnValue(0);
+    try {
+      player.play(damage, loaded(pack));
+      random.mockReturnValue(0.99);
+      player.play(damage, loaded(pack));
+      player.play(shatter, loaded(pack));
+      player.setVolume(0);
+      player.play(shatter, loaded(pack));
+    } finally { random.mockRestore(); }
+    expect(sources.map(source => urls[source.buffer!.duration - 1])).toEqual([
+      "/sounds/ice/damage-21.ogg", "/sounds/ice/damage-24.ogg", "/sounds/ice/shatter-9.ogg",
+    ]);
+    expect(sources[0].playbackRate.value).toBeCloseTo(0.96);
+    expect(sources[1].playbackRate.value).toBeCloseTo(1.04);
+  });
   test("restores linked and pasted packs offline and retains clips shared by saved packs", async () => {
     const cache = fakeFileCache(), saved = storage(), url = "https://example.com/linked.json";
     const linked = { name: "Linked", move: a, lock: b };

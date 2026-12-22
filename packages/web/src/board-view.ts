@@ -1,13 +1,19 @@
-import { ROWS, VISIBLE_ROWS, MINOS, boardEdges, canPlace, cellAt, type GameState } from "@42tris/core";
+import { ICE, ICE_ROW_MAX_HP, ROWS, VISIBLE_ROWS, MINOS, boardEdges, canPlace, cellAt, type GameState } from "@42tris/core";
 import { canvasPixelWidth, fastSkins, fitCanvas } from "./canvas-resolution";
 import type { LoadedSkin } from "./skin-loader";
-import { connectionMask, drawTile, pieceConnections, skinFrame } from "./tile-renderer";
+import { connectionMask, drawIceTile, drawTile, pieceConnections, skinFrame } from "./tile-renderer";
 import { snapshotDisplay, type GameDisplay } from "./game-display";
+
+export interface IceBoardState {
+  readonly hp: readonly number[];
+  readonly maxHp: number;
+  readonly flash?: boolean;
+}
 
 type BoardView = Pick<GameDisplay, "board" | "piece" | "rot" | "x" | "y" | "starting" | "topOut">;
 type BoardPaint = { -readonly [K in Exclude<keyof BoardView, "board">]: BoardView[K] } & {
   board: Uint8Array; edges: Uint8Array; cell: number; lineWidth: number;
-  skin?: LoadedSkin; frame: number; ghost: boolean; fast: boolean;
+  skin?: LoadedSkin; frame: number; ghost: boolean; fast: boolean; iceKey: string;
 };
 
 const painted = new WeakMap<HTMLCanvasElement, BoardPaint>();
@@ -38,7 +44,7 @@ export function drawSnapshot(ctx: CanvasRenderingContext2D, state: GameState, sk
   drawBoard(ctx, snapshotDisplay(state), skin, ghost);
 }
 
-export function drawBoard(ctx: CanvasRenderingContext2D, game: BoardView, skin?: LoadedSkin, ghost = true) {
+export function drawBoard(ctx: CanvasRenderingContext2D, game: BoardView, skin?: LoadedSkin, ghost = true, ice?: IceBoardState) {
   const canvas = ctx.canvas;
   const width = game.board.length / ROWS;
   const oldWidth = canvas.width, oldHeight = canvas.height;
@@ -46,9 +52,11 @@ export function drawBoard(ctx: CanvasRenderingContext2D, game: BoardView, skin?:
   const lineWidth = canvasPixelWidth(canvas);
   const edges = skin?.connected ? boardEdges(game.board) : undefined;
   const frame = skin ? skinFrame(skin) : 0;
+  const iceKey = ice ? `${ice.maxHp}:${ice.flash ? 1 : 0}:${ice.hp.join(",")}` : "";
   let last = painted.get(canvas);
   if (last && oldWidth === width * cell && oldHeight === TOTAL_ROWS * cell
     && last.cell === cell && last.lineWidth === lineWidth && last.skin === skin && last.frame === frame && last.ghost === ghost && last.fast === fastSkins
+    && last.iceKey === iceKey
     && last.piece === game.piece && last.rot === game.rot && last.x === game.x && last.y === game.y
     && last.starting === game.starting && last.topOut === game.topOut
     && last.board.length === game.board.length && sameCells(last.board, game.board)
@@ -56,21 +64,27 @@ export function drawBoard(ctx: CanvasRenderingContext2D, game: BoardView, skin?:
   if (!last || last.board.length !== game.board.length) {
     if (!last) canvas.addEventListener?.("contextrestored", forgetBoard);
     last = { board: new Uint8Array(game.board.length), edges: new Uint8Array(game.board.length),
-      cell, lineWidth, skin, frame, ghost, fast: fastSkins, piece: game.piece, rot: game.rot, x: game.x, y: game.y,
+      cell, lineWidth, skin, frame, ghost, fast: fastSkins, iceKey, piece: game.piece, rot: game.rot, x: game.x, y: game.y,
       starting: game.starting, topOut: game.topOut };
     painted.set(canvas, last);
   }
-  last.cell = cell; last.lineWidth = lineWidth; last.skin = skin; last.frame = frame; last.ghost = ghost; last.fast = fastSkins;
+  last.cell = cell; last.lineWidth = lineWidth; last.skin = skin; last.frame = frame; last.ghost = ghost; last.fast = fastSkins; last.iceKey = iceKey;
   last.piece = game.piece; last.rot = game.rot; last.x = game.x; last.y = game.y;
   last.starting = game.starting; last.topOut = game.topOut;
   last.board.set(game.board);
   if (edges) last.edges.set(edges);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const iceRows = ice?.hp.length ?? 0;
   for (let y = 0; y < TOTAL_ROWS; y++) {
     const boardRow = topRow + y;
     for (let x = 0; x < width; x++) {
       const id = cellAt(game.board, x, boardRow);
-      if (id) {
+      if (id === ICE) {
+        const iceIndex = boardRow - (ROWS - iceRows);
+        const hp = iceIndex >= 0 && iceIndex < iceRows ? ice!.hp[iceIndex] : ICE_ROW_MAX_HP;
+        const maxHp = ice?.maxHp ?? ICE_ROW_MAX_HP;
+        drawIceTile(ctx, x * cell, y * cell, cell, x, boardRow, hp, maxHp, skin, frame, !fastSkins, !!ice?.flash);
+      } else if (id) {
         const connections = edges ? connectionMask(edges[boardRow * width + x])
           : boardRow > 0 && cellAt(game.board, x, boardRow - 1) === id ? 8 : 0;
         drawTile(ctx, id, x * cell, y * cell, cell, skin, connections, false, frame);

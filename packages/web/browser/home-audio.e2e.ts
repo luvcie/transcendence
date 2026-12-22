@@ -78,3 +78,17 @@ test("Audio switches and volume sliders update and save both channels", async ({
   await expect(musicVolume).toHaveAttribute("aria-valuetext", "200%");
   await expect(soundVolume).toHaveAttribute("aria-valuetext", "51%");
 });
+
+test("Ice only sound pack can be selected and survives reload", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("tab", { name: "SFX" }).click();
+  await dialog.getByRole("button", { name: "Use Ice only" }).click();
+  await expect(dialog.locator("#sound-selected")).toHaveText("Selected: Ice only");
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("42tris.sounds.v1") ?? "null")?.active)).toBe("ice-only");
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await dialog.getByRole("tab", { name: "SFX" }).click();
+  await expect(dialog.locator("#sound-selected")).toHaveText("Selected: Ice only");
+});

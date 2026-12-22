@@ -265,6 +265,103 @@ test("Tetorisu Editor play mode retains its original below-board HUD layout", as
   expect(editor.hasZenStatus).toBe(false);
 });
 
+test("Marathon+ launches directly, positions HUD without overlap, and stays hidden in Sprint", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Marathon\+/ }).click();
+  await expect(page.locator("#game-view")).toBeVisible();
+  await expect(page.locator("#marathon-hud")).toBeVisible();
+  await expect(page.locator("[data-local-meter]")).toBeVisible();
+  await expect(page.locator("#zen-status")).toHaveText("Make your first move to begin.");
+  for (const height of [520, 594, 800]) {
+    await page.setViewportSize({ width: 1280, height });
+    const layout = await measureClutchLayout(page);
+    expect(layout.scrollOverflow).toBe(false);
+    const hint = await page.locator("#zen-status").boundingBox();
+    expect(hint!.y).toBeGreaterThanOrEqual(layout.frame.bottom);
+  }
+
+  await page.keyboard.press("Space");
+  await expect(page.locator("#zen-status")).toBeHidden();
+  await expect(page.locator("#marathon-hud")).toBeVisible();
+
+  const hud = await measureSoloHud(page, false);
+  const marathonBox = await page.evaluate(() => {
+    const r = document.querySelector("#marathon-hud")!.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+  });
+  expect(marathonBox.right).toBeLessThanOrEqual(hud.board.left);
+  expect(marathonBox.top).toBeGreaterThanOrEqual(hud.b2b.bottom);
+  expect(marathonBox.bottom).toBeLessThanOrEqual(hud.sprintClock.top);
+  await expect(page.locator("#marathon-hud")).not.toContainText(/grade/i);
+  await expect(page.locator("#result-grade")).toBeHidden();
+  expectNoOverlap(marathonBox, hud.board);
+  expectNoOverlap(marathonBox, hud.b2b);
+  expectNoOverlap(marathonBox, hud.lines);
+  expectNoOverlap(marathonBox, hud.combo);
+  expectNoOverlap(marathonBox, hud.finesse);
+
+  await page.locator("#home-button").click();
+  await page.getByRole("button", { name: "Abandon" }).click();
+  await startSolo(page, "Sprint 40L");
+  await expect(page.locator("#marathon-hud")).toBeHidden();
+  await expect(page.locator("[data-local-meter]")).toBeHidden();
+});
+
+test("Marathon+ keeps Frost, ice and line counts clear of touch controls", async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true, isMobile: true });
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Marathon\+/ }).click();
+    await expect(page.locator("#marathon-hud")).toBeVisible();
+    for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 504, height: 526 }]) {
+      await page.setViewportSize(viewport);
+      const bounds = await page.evaluate(() => {
+        for (const id of ["marathon-frost-wrap", "marathon-ice-wrap"]) document.getElementById(id)!.hidden = false;
+        document.getElementById("marathon-frost")!.textContent = "10s";
+        document.getElementById("marathon-ice")!.textContent = "2 (5/6)";
+        document.getElementById("clear-label")!.textContent = "T-spin double";
+        return ["#marathon-hud", "#clear-result", "#sprint-clock", ".lines-stat", "#game-touch-controls"]
+          .map(selector => document.querySelector(selector)!.getBoundingClientRect().toJSON());
+      });
+      for (let i = 1; i < bounds.length; i++) expectNoOverlap(bounds[i - 1], bounds[i]);
+      expect((await measureClutchLayout(page)).scrollOverflow).toBe(false);
+    }
+  } finally { await page.close(); }
+});
+
+test("Marathon+ results emphasize points and stage over time on desktop and phones", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Marathon\+/ }).click();
+  for (let i = 0; i < 30 && await page.locator("#sprint-result").isHidden(); i++) await page.keyboard.press("Space");
+  await expect(page.locator("#marathon-result-stats")).toBeVisible();
+  await expect(page.locator("#result-grade")).toHaveText("Grade D");
+  await expect(page.locator("#result-grade")).toBeVisible();
+  await expect(page.locator("#sprint-result-title")).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Points 0 Stage 1" })).toBeVisible();
+  await page.evaluate(() => {
+    document.querySelector("#result-time")!.textContent = "Time 13:38.368";
+    document.querySelector("#result-points")!.textContent = "1234";
+    document.querySelector("#result-stage")!.textContent = "13";
+  });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await page.evaluate(() => {
+      const time = document.querySelector("#result-time")!.getBoundingClientRect();
+      const points = document.querySelector("#result-points")!.getBoundingClientRect();
+      const stage = document.querySelector("#result-stage")!.getBoundingClientRect();
+      const panel = document.querySelector("#sprint-result")!;
+      return {
+        beside: points.right <= stage.left && points.top === stage.top,
+        grouped: stage.left - points.right < 200,
+        prominent: Math.min(points.height, stage.height) > time.height && points.bottom <= time.top,
+        overflow: panel.scrollWidth > panel.clientWidth,
+      };
+    });
+    expect(layout).toEqual({ beside: true, grouped: true, prominent: true, overflow: false });
+  }
+});
+
 async function measureClutchLayout(page: Page) {
   return page.evaluate(() => {
     const box = (selector: string): Box => {

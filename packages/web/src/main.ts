@@ -43,7 +43,7 @@ import { bindGameStats, snapshotDisplay, type GameDisplay } from "./game-display
 import { initialView, mountAppView, onlineView, toolPaths, type ToolView } from "./app-view";
 import { createHomePreferences } from "./home-contract";
 import { mountHomeScreen } from "./home-screen";
-import { Singleplayer, SINGLEPLAYER_MODES, formatTime, finesseSummary, type SingleplayerMode } from "./singleplayer";
+import { ICE_ROW_MAX_HP, Singleplayer, SINGLEPLAYER_MODES, formatTime, finesseSummary, type SingleplayerMode } from "./singleplayer";
 import { SprintRecorder } from "@42tris/replay";
 import { abandonSprintRecording, sprintRecordingFor, startSprintRecording } from "./sprint-recording";
 import { SprintPlayback } from "./sprint-playback";
@@ -91,12 +91,24 @@ const coarsePointer = matchMedia("(pointer: coarse)");
 const phonePortrait = matchMedia("(pointer: coarse) and (max-width: 663px) and (orientation: portrait)");
 const renderStats = bindGameStats(document);
 const sprintClock = document.querySelector<HTMLElement>("#sprint-clock")!;
+const clockLabel = document.querySelector<HTMLElement>("#clock-label")!;
 const elapsedTime = document.querySelector<HTMLElement>("#elapsed-time")!;
 const resultPanel = document.querySelector<HTMLElement>("#sprint-result")!;
+const resultModeLabel = document.querySelector<HTMLElement>("#result-mode-label")!;
 const watchReplayButton = document.querySelector<HTMLButtonElement>("#watch-replay-button")!;
 const replayBar = document.querySelector<HTMLElement>("#replay-bar")!;
 const replayToggle = document.querySelector<HTMLButtonElement>("#replay-toggle")!;
 const zenStatus = document.querySelector<HTMLParagraphElement>("#zen-status")!;
+const localMeter = document.querySelector<HTMLElement>("[data-local-meter]")!;
+const marathonHud = document.querySelector<HTMLElement>("#marathon-hud")!;
+const marathonLevelEl = document.querySelector<HTMLElement>("#marathon-level")!;
+const marathonStageEl = document.querySelector<HTMLElement>("#marathon-stage")!;
+const marathonGravityEl = document.querySelector<HTMLElement>("#marathon-gravity")!;
+const marathonFrostWrap = document.querySelector<HTMLElement>("#marathon-frost-wrap")!;
+const marathonFrostEl = document.querySelector<HTMLElement>("#marathon-frost")!;
+const marathonIceWrap = document.querySelector<HTMLElement>("#marathon-ice-wrap")!;
+const marathonIceEl = document.querySelector<HTMLElement>("#marathon-ice")!;
+const marathonCallout = document.querySelector<HTMLElement>("#marathon-callout")!;
 const LETTERS = "_ZLOSIJT";
 const pressed = new Map<string, Action>();
 const countdown = new SprintCountdown();
@@ -113,7 +125,7 @@ const sounds = new SoundState(() => localStorage, (pack, signal, mode) => soundP
 const audioSettings = mountAudioSettings(document.querySelector<HTMLElement>("#audio-settings")!, music, sounds,
   syncZenMusic, enabled => soundSettings.setEnabled(enabled));
 const soundSettings = setupSounds(sounds, soundPlayer, audioSettings.refreshSounds);
-const gameSounds = new GameSounds(() => sounds.preferences.enabled ? sounds.loaded?.pack : undefined,
+const gameSounds = new GameSounds(() => sounds.preferences.enabled && sounds.preferences.active !== "silent" ? sounds.loaded?.pack : undefined,
   clips => {
     if (sounds.preferences.enabled && sounds.loaded && !document.hidden && !atHome && !settingsDialog.open && !accountDialog.open && !activePlayback()) soundPlayer.play(clips, sounds.loaded);
   }, () => !!online || soundOnFinesseFault);
@@ -256,13 +268,13 @@ async function resume() {
   settingsDialog.close();
   accountDialog.close();
   pauseDialog.close();
-  if (!online && !playback && solo?.mode === "zen") solo.setPaused(false, performance.now());
+  if (!online && !playback && solo && solo.mode !== "sprint") solo.setPaused(false, performance.now());
   syncZenMusic();
   if (opener && (atHome || solo?.result || activePlayback())) opener.focus({ preventScroll: true });
   else focusView();
 }
 
-// Before a dialog covers the game: a replay and Zen pause, a sprint keeps its clock but lets go of the keys,
+// Before a dialog covers the game: a replay, Marathon+ and Zen pause, a sprint keeps its clock but lets go of the keys,
 // an online game releases them. From the pause menu the game is already paused.
 function holdGame(fromMenu: boolean) {
   holdExit.cancel();
@@ -322,7 +334,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   countdown.cancel();
   countdownOverlay.hidden = true;
   resetOnFinesseFault = mode === "sprint" && training;
-  soundOnFinesseFault = homePreferences.getSnapshot()[mode].soundOnFinesseFault;
+  soundOnFinesseFault = mode === "marathon" ? false : homePreferences.getSnapshot()[mode].soundOnFinesseFault;
   stopPlayback();
   const random = new Uint32Array(1);
   do { crypto.getRandomValues(random); } while (random[0] === seed);
@@ -334,6 +346,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
     abandonSprintRecording();
     solo = new Singleplayer(mode, seed, now, handling, Number(widthSelect.value));
   }
+  if (mode === "marathon") void soundPlayer.prepareIce();
   display = solo.game;
   gameSounds.reset();
   soundedResult = null;
@@ -346,7 +359,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   refreshHud();
   status.textContent = `${SINGLEPLAYER_MODES[mode].name} (${solo.game.width} wide)`;
   inputMount.clear();
-  if (mode === "zen" && (document.hidden || !document.hasFocus() || settingsDialog.open)) {
+  if (mode !== "sprint" && (document.hidden || !document.hasFocus() || settingsDialog.open)) {
     solo.setPaused(true, performance.now());
     if (!settingsDialog.open) pauseDialog.showModal();
   }
@@ -373,7 +386,7 @@ async function abandonSolo(): Promise<boolean> {
   holdExit.cancel();
   if (!solo?.active) return true;
   const wasPaused = solo.paused;
-  if (solo.mode === "zen") solo.setPaused(true, performance.now());
+  if (solo.mode !== "sprint") solo.setPaused(true, performance.now());
   else releaseSoloControls();
   syncZenMusic();
   inputMount.clear();
@@ -387,7 +400,7 @@ async function abandonSolo(): Promise<boolean> {
   abandonDialog.showModal();
   volumeOverlay.hide();
   if (!await choice) {
-    if (!wasPaused && solo.mode === "zen") solo.setPaused(false, performance.now());
+    if (!wasPaused && solo.mode !== "sprint") solo.setPaused(false, performance.now());
     syncZenMusic();
     if (!document.querySelector("dialog[open]")) {
       if (solo.result) document.querySelector<HTMLElement>("#sprint-result-title")!.focus({ preventScroll: true });
@@ -428,6 +441,11 @@ function showLocalMenu(tool?: ToolView) {
   pendingMode = null;
   display = null;
   resultPanel.hidden = true;
+  marathonHud.hidden = true;
+  marathonCallout.hidden = true;
+  localMeter.hidden = true;
+  localMeter.removeAttribute("data-phase");
+  localMeter.removeAttribute("data-windup");
   atHome = true;
   status.textContent = "";
   if (tool) showTool(tool);
@@ -464,6 +482,10 @@ async function enterOnline() {
   abandonSprintRecording();
   closeMenus();
   sprintClock.hidden = true;
+  marathonHud.hidden = true;
+  marathonCallout.hidden = true;
+  localMeter.removeAttribute("data-phase");
+  localMeter.removeAttribute("data-windup");
   solo = null;
   atHome = false;
   resultPanel.hidden = true;
@@ -691,24 +713,92 @@ async function watchSprintReplay(): Promise<void> {
 function refreshHud() {
   if (!display) return;
   const sprint = playback !== null || (!online && solo?.mode === "sprint");
+  const marathon = !online && !playback && solo?.mode === "marathon" ? solo.marathon : null;
   const undoCount = solo?.undoCount ?? 0;
-  if (!online) touchControls.setUndoCount(!playback && solo?.mode === "zen" ? (display.starting ? 0 : undoCount) : null);
-  setHidden(sprintClock, !sprint);
+  if (!online) {
+    touchControls.setUndoCount(!playback && solo?.mode === "zen" ? (display.starting ? 0 : undoCount) : null);
+    if (marathon) {
+      setHidden(localMeter, false);
+      setAttributeIfChanged(localMeter, "aria-valuemax", String(Math.max(40, marathon.pendingGarbage)));
+      setAttributeIfChanged(localMeter, "aria-valuenow", String(marathon.pendingGarbage));
+      setAttributeIfChanged(localMeter, "aria-valuetext", `${marathon.pendingGarbage} incoming garbage lines`);
+      setAttributeIfChanged(localMeter, "style", `--garbage: ${Math.min(marathon.pendingGarbage / 40, 1) * 100}%`);
+      setAttributeIfChanged(localMeter, "data-phase", marathon.pendingPhase);
+      setAttributeIfChanged(localMeter, "data-windup", String(marathon.windupActive));
+    } else {
+      setHidden(localMeter, true);
+      if (localMeter.getAttribute("aria-valuenow") !== "0"
+        || localMeter.getAttribute("data-phase") !== null
+        || localMeter.getAttribute("data-windup") !== null) {
+        setAttributeIfChanged(localMeter, "aria-valuemax", "40");
+        setAttributeIfChanged(localMeter, "aria-valuenow", "0");
+        setAttributeIfChanged(localMeter, "aria-valuetext", "0 incoming garbage lines");
+        setAttributeIfChanged(localMeter, "style", "--garbage: 0%");
+        localMeter.removeAttribute("data-phase");
+        localMeter.removeAttribute("data-windup");
+      }
+    }
+  }
+  setHidden(sprintClock, !sprint && !marathon);
+  setText(clockLabel, marathon ? "Time" : "Sprint");
   setText(elapsedTime, formatTime(playback ? playback.elapsedMs : solo?.elapsedMs ?? 0));
   renderStats(display, sprint, !!online && phonePortrait.matches);
-  setHidden(zenStatus, playback !== null || (!display.zen && (!sprint || !!solo?.started)));
+  const showStatus = playback === null && (display.zen || ((sprint || marathon !== null) && !solo?.started));
+  setHidden(zenStatus, !showStatus);
   setText(zenStatus, online ? "Ctrl+Z to undo. Restart resets your board."
     : sprint ? "Make your first move to start the clock."
+    : marathon ? "Make your first move to begin."
     : "Ctrl+Z to undo");
+  setHidden(marathonHud, !marathon);
+  if (marathon) {
+    setText(marathonLevelEl, String(marathon.level));
+    setText(marathonStageEl, String(marathon.stage));
+    setText(marathonGravityEl, marathon.gravityG.toFixed(2));
+    setHidden(marathonFrostWrap, marathon.frostCountdownSec === null);
+    if (marathon.frostCountdownSec !== null) setText(marathonFrostEl, `${Math.ceil(marathon.frostCountdownSec)}s`);
+    setHidden(marathonIceWrap, marathon.iceHp.length === 0);
+    if (marathon.iceHp.length > 0) {
+      const shownHp = marathon.iceHp.find(hp => hp < ICE_ROW_MAX_HP) ?? marathon.iceHp[0];
+      setText(marathonIceEl, `${marathon.iceHp.length} (${shownHp}/${ICE_ROW_MAX_HP})`);
+    }
+  }
+  setHidden(marathonCallout, !marathon?.callout);
+  if (marathon?.callout) setText(marathonCallout, marathon.callout);
   if (solo?.result && !online && !playback && resultPanel.hidden) {
     holdExit.cancel();
     volumeOverlay.hide();
     const result = solo.result;
-    setText(document.querySelector("#sprint-result-title")!, result.outcome === "complete" ? "Sprint complete" : "Topped out");
-    setText(document.querySelector("#result-time")!, formatTime(result.elapsedMs));
-    setText(document.querySelector("#result-lines")!, `${result.stats.lines} / 40 lines cleared${result.outcome === "failed" ? ". Attempt failed." : ""}`);
-    setText(document.querySelector("#result-pieces")!, `${result.stats.pieces} pieces placed`);
+    const m = result.marathon;
+    setText(document.querySelector("#result-time")!, `${m ? "Time " : ""}${formatTime(result.elapsedMs)}`);
+    setText(document.querySelector("#result-grade")!, m ? `Grade ${m.grade}` : "");
+    setHidden(document.querySelector<HTMLElement>("#marathon-result-score")!, !m);
+    setHidden(document.querySelector<HTMLElement>("#sprint-outcome")!, !!m);
     setText(document.querySelector("#result-finesse")!, `Finesse ${finesseSummary(result.finesse)}`);
+    setHidden(document.querySelector<HTMLElement>("#marathon-result-stats")!, !m);
+    setHidden(document.querySelector<HTMLElement>("#sprint-result-stats")!, !!m);
+    setHidden(watchReplayButton, !!m);
+    if (m) {
+      setText(resultModeLabel, "Marathon+");
+      setText(document.querySelector("#result-points")!, String(m.level));
+      setText(document.querySelector("#result-stage")!, String(m.stage));
+      setText(document.querySelector("#result-attack")!, String(result.stats.attack));
+      setText(document.querySelector("#result-apm")!, result.elapsedMs > 0 ? (result.stats.attack * 60000 / result.elapsedMs).toFixed(1) : "N/A");
+      setText(document.querySelector("#result-marathon-lines")!, String(result.stats.lines));
+      setText(document.querySelector("#result-marathon-pieces")!, String(result.stats.pieces));
+      setText(document.querySelector("#result-max-b2b")!, String(m.maxB2b));
+      setText(document.querySelector("#result-max-combo")!, String(m.maxCombo));
+      setText(document.querySelector("#result-t-spin-doubles")!, String(m.tSpinDoubles));
+      setText(document.querySelector("#result-quads")!, String(m.quads));
+      setText(document.querySelector("#result-sent")!, String(m.sent));
+      setText(document.querySelector("#result-canceled")!, String(m.canceled));
+      setText(document.querySelector("#result-received")!, String(m.received));
+      setText(document.querySelector("#result-ice-shattered")!, String(m.iceShattered));
+    } else {
+      setText(resultModeLabel, "Sprint 40L");
+      setText(document.querySelector("#sprint-outcome")!, result.outcome === "complete" ? "Sprint complete" : "Topped out");
+      setText(document.querySelector("#result-lines")!, `${result.stats.lines} / 40 lines cleared${result.outcome === "failed" ? ". Attempt failed." : ""}`);
+      setText(document.querySelector("#result-pieces")!, `${result.stats.pieces} pieces placed`);
+    }
     setHidden(resultPanel, false);
     inputMount.clear();
     if (!document.querySelector("dialog[open]")) document.querySelector<HTMLElement>("#sprint-result-title")!.focus({ preventScroll: true });
@@ -751,7 +841,9 @@ function onlineSoundIdentity() {
 function observeSoloSounds(input?: InputId) {
   if (!solo) return;
   if (soundedGame && soundedGame !== solo.game && soundedGame.topOut) gameSounds.observe(soundedGame, soundedGame, input);
-  gameSounds.observe(solo.game, solo.game, input);
+  const marathon = solo.mode === "marathon" ? solo.marathon : null;
+  const iceHit = marathon ? gameSounds.observeMarathon(marathon) : false;
+  gameSounds.observe(solo.game, solo.game, input, true, iceHit);
   soundedGame = solo.game;
   if (solo.result && solo.result !== soundedResult) {
     soundedResult = solo.result;
@@ -786,7 +878,10 @@ function render() {
     nextLabel += ` ${LETTERS[display.previews[i]]}`;
   }
   setAttributeIfChanged(nextCanvas, "aria-label", nextLabel);
-  drawBoard(ctx, display, skins.loaded, showGhost);
+  const marathon = !online && !playback && solo?.mode === "marathon" ? solo.marathon : null;
+  const ice = marathon?.iceHp.length
+    ? { hp: marathon.iceHp, maxHp: ICE_ROW_MAX_HP, flash: marathon.refreezeFlash } : undefined;
+  drawBoard(ctx, display, skins.loaded, showGhost, ice);
 }
 
 function toggleMenu() {

@@ -1,9 +1,11 @@
 import { DEFAULT_HANDLING, type Handling } from "./handling";
 import { Game, Input, type InputId } from "./game";
 import { finesseAccuracy, type FinesseStats } from "./finesse";
+import { MarathonPlusEngine, type MarathonHudState, type MarathonReplayState, type MarathonResult } from "./marathon-plus";
 import type { ClearStats } from "./rules";
 
 export const SINGLEPLAYER_MODES = {
+  marathon: { name: "Marathon+", undo: false, target: null, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
   zen: { name: "Zen", undo: true, target: null, firstInput: false, width: null, readyMs: 250, unlimitedHold: true },
   sprint: { name: "Sprint 40L", undo: false, target: 40, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
 } as const;
@@ -14,6 +16,7 @@ export interface SprintResult {
   readonly elapsedMs: number;
   readonly stats: Readonly<ClearStats>;
   readonly finesse: Readonly<FinesseStats>;
+  readonly marathon?: MarathonResult;
 }
 
 /** Exact deterministic controller state used by replay verification. */
@@ -37,6 +40,7 @@ const isRelease = (input: InputId) => input === Input.LeftUp || input === Input.
 export class Singleplayer {
   private current: Game;
   private previousZen: Game | null = null;
+  private marathonEngine: MarathonPlusEngine | null = null;
   private lastWall: number;
   private anchorWall: number;
   private anchorElapsed = 0;
@@ -57,10 +61,15 @@ export class Singleplayer {
   }
 
   get game(): Game { return this.current; }
+  get marathon(): MarathonHudState | null { return this.marathonEngine?.hud() ?? null; }
   get elapsedMs(): number { return this.result?.elapsedMs ?? this.elapsed; }
   get started(): boolean { return this.running; }
   get undoCount(): number { return this.game.undoCount || this.previousZen?.undoCount || 0; }
   get active(): boolean { return !this.result && this.started; }
+
+  marathonReplayState(): MarathonReplayState | null {
+    return this.marathonEngine?.replayState() ?? null;
+  }
 
   replayState(): SingleplayerReplayState {
     const result = this.result;
@@ -79,12 +88,19 @@ export class Singleplayer {
         elapsedMs: result.elapsedMs,
         stats: { ...result.stats },
         finesse: { ...result.finesse },
+        ...(result.marathon ? { marathon: result.marathon } : {}),
       },
       undoCount: this.undoCount,
     };
   }
 
   private createGame(width: number): Game {
+    if (this.mode === "marathon") {
+      this.marathonEngine = new MarathonPlusEngine(this.seed, this.handling);
+      this.marathonEngine.game.tick(this.elapsed);
+      return this.marathonEngine.game;
+    }
+    this.marathonEngine = null;
     const { readyMs, undo, unlimitedHold } = SINGLEPLAYER_MODES[this.mode];
     const game = new Game(this.seed, 500, 5, this.handling, readyMs, null, undefined, width, { unlimitedHold });
     game.setZen(undo);
@@ -103,10 +119,14 @@ export class Singleplayer {
   tick(now: number): void {
     const target = this.advanceClock(now);
     if (this.paused || this.result || !this.running) return;
-    // Inspect each canonical deadline so a coarse render tick cannot play beyond the winning lock.
-    while (this.game.nextStepAt <= target) {
-      const at = this.game.nextStepAt;
+    // Inspect each canonical deadline so a coarse render tick cannot play beyond a terminal lock or frame event.
+    for (;;) {
+      const gameNext = this.game.nextStepAt;
+      const marathonNext = this.marathonEngine?.nextFrameAtMs ?? Infinity;
+      const at = Math.min(gameNext, marathonNext);
+      if (at > target || !Number.isFinite(at)) break;
       this.game.tick(at);
+      if (marathonNext < gameNext) this.marathonEngine!.stepFrame(at);
       if (this.inspect(at)) return;
     }
     this.game.tick(target);
@@ -134,6 +154,16 @@ export class Singleplayer {
     const winning = target === null ? undefined : events.find(event => event.type === "lock" && event.stats.lines >= target);
     if (winning || this.game.topOut) {
       this.elapsed = winning?.atMs ?? at;
+      if (this.mode === "marathon") {
+        this.result = Object.freeze({
+          outcome: "failed",
+          elapsedMs: this.elapsed,
+          stats: Object.freeze({ ...this.game.stats }),
+          finesse: Object.freeze({ ...this.game.finesse }),
+          marathon: this.marathonEngine!.buildResult(this.elapsed),
+        });
+        return true;
+      }
       if (target !== null) {
         this.result = Object.freeze({ outcome: winning ? "complete" : "failed", elapsedMs: this.elapsed,
           stats: Object.freeze({ ...this.game.stats }), finesse: Object.freeze({ ...this.game.finesse }) });

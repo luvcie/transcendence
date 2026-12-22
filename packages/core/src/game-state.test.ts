@@ -3,7 +3,7 @@ import { Game, Input } from "./game";
 import { GAME_STATE_VERSION, type GameState } from "./game-state";
 import { DEFAULT_HANDLING } from "./handling";
 import { PRACTICE_LOCK } from "./lock-profile";
-import { Piece, SPAWN_Y } from "./pieces";
+import { GARBAGE, ICE, Piece, SPAWN_Y } from "./pieces";
 import { Rng } from "./rng";
 
 function json(g: Game): GameState {
@@ -175,7 +175,7 @@ test("malformed state is rejected before mutating a target Game", () => {
   const corruptions: ((s: GameState) => void)[] = [
     s => { s.version = 99 as typeof GAME_STATE_VERSION; },
     s => { s.rulesVersion = "other" as GameState["rulesVersion"]; },
-    s => { s.board.pop(); }, s => { s.board[1] = 9; }, s => { s.board[1] = NaN; },
+    s => { s.board.pop(); }, s => { s.board[1] = ICE; }, s => { s.board[1] = 10; }, s => { s.board[1] = NaN; },
     s => { s.previews = []; }, s => { s.previews[0] = 0; },
     s => { s.bag.index = 8; }, s => { s.bag.rng = 0x80000000; },
     s => { s.bag.pieces[0] = s.bag.pieces[1]; },
@@ -315,6 +315,20 @@ test("missing and inconsistent held-control deadlines are rejected; charged ARR=
   charged.apply(Input.LeftDown, 0);
   expect(json(charged).state.moveAt).toBeNull();
   expect(Game.fromState(json(charged), null).saveState()).toEqual(charged.saveState());
+});
+
+test("Ice rows survive a JSON round trip", () => {
+  const g = new Game(108);
+  g.pushIceRows([3, 3]);
+  const snapshot = json(g);
+  for (const rowStart of [38 * 10, 39 * 10]) {
+    const row = snapshot.board.slice(rowStart, rowStart + 10);
+    expect(row[3]).toBe(0);
+    expect(row.filter((_, x) => x !== 3).every(cell => cell === ICE)).toBe(true);
+  }
+  expect(snapshot.board.slice(-30, -20).every(cell => cell !== ICE && cell !== GARBAGE)).toBe(true);
+  const restored = Game.fromState(snapshot, null);
+  expect(restored.saveState()).toEqual(snapshot);
 });
 
 test("a clutched I-piece at y = -1 survives a JSON round trip", () => {
