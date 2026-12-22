@@ -302,9 +302,12 @@
       .online-notification { position: fixed; right: 24px; bottom: 24px; z-index: 2; margin: 0; padding: 10px 14px; background: #252525; border: 1px solid #666; }
       .match-active #game-view { margin-top: 8px; }
       .board-frame {
-        position: relative; min-width: 0; width: 100%;
+        position: relative; min-width: 0;
         width: round(nearest, 100%, calc(10 * var(--board-ratio, 1) * var(--device-pixel, 1px)));
         aspect-ratio: var(--board-ratio, 1) / 2;
+      }
+      @supports not (width: round(nearest, 100%, 1px)) {
+        .board-frame { width: 100%; }
       }
       .board-frame > canvas { position: absolute; left: 0; bottom: 0; }
       .garbage-meter { position: absolute; right: calc(100% + 3px); top: 0; bottom: 0; margin: 0; width: 7px; background: #292929; border: 1px solid #555; }

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { boardEdges, COLS, Game, Input, INITIAL_STATS, Piece, type GameState } from "@42tris/core";
 import { bindGameStats, snapshotDisplay } from "./src/game-display";
 import { BUFFER_ROWS, drawBoard } from "./src/board-view";
+import { fastSkins, setFastSkins } from "./src/canvas-resolution";
 import { drawPiecePreview } from "./src/tile-renderer";
 import { BUILTIN_SKINS } from "./src/skin-catalog";
 import { FakeDocument } from "./test-dom";
@@ -101,6 +102,26 @@ test("snapshot display draws the same board, flat ghost, hold and next previews 
     expect(actual.calls).toEqual(reference.calls);
   }
   expect(snapshot).toEqual(before);
+});
+
+test("drawBoard keeps grid strokes 1.5 CSS pixels wide on a small fast-skin board", () => {
+  const { ctx } = context();
+  const width = 90;
+  Object.assign(ctx.canvas, {
+    style: { setProperty() {} },
+    getBoundingClientRect: () => ({ width }),
+  });
+  const strokes: number[] = [];
+  ctx.stroke = () => { strokes.push(ctx.lineWidth * width / ctx.canvas.width); };
+  const previous = fastSkins;
+  try {
+    setFastSkins(true);
+    drawBoard(ctx, new Game(108), undefined, false);
+    expect(strokes[0]).toBeCloseTo(1.5);
+    expect(ctx.lineWidth).toBe(1);
+  } finally {
+    setFastSkins(previous);
+  }
 });
 
 test("board drawing skips unchanged frames and paints mutable cells and connections", () => {

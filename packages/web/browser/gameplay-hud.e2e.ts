@@ -19,6 +19,10 @@ function expectNoOverlap(a: Box, b: Box, tolerance = 0.5) {
 }
 
 async function startSolo(page: Page, mode: "Sprint 40L" | "Zen") {
+  // Zen waits for the soundtrack to decode before showing the board.
+  if (mode === "Zen") {
+    await page.addInitScript(() => localStorage.setItem("42tris.music.v1", JSON.stringify({ enabled: false, volume: 0.5 })));
+  }
   await page.goto("/");
   await page.getByRole("button", { name: new RegExp(`^${mode}\\b`) }).click();
   await page.getByRole("group", { name: `${mode} options`, exact: true })
