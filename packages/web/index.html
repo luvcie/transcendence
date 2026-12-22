@@ -156,11 +156,18 @@
       h2 { font-size: 16px; margin-top: 28px; }
       .keybind-row { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #383838; }
       .keybind-slot { display: flex; min-width: 0; }
+      #keybind-pickers { display: grid; grid-template-columns: minmax(0, 1fr) min(43%, 166px); gap: 8px; margin-top: 12px; }
+      #keybind-pickers select {
+        display: block; width: 100%; margin-top: 4px; padding: 7px; text-overflow: ellipsis;
+        background: var(--ui-control); color: var(--ui-text); border: 1px solid var(--ui-control-border);
+      }
       .keybind-slot button { padding: 8px; overflow-wrap: anywhere; }
       .keybind-slot button:first-child { flex: 1; min-width: 0; }
       @media (max-width: 480px) {
         .keybind-row { grid-template-columns: 1fr 1fr; }
         .keybind-row > span { grid-column: 1 / -1; }
+        #keybind-pickers { grid-template-columns: 1fr; gap: 4px; }
+        #keybind-pickers label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
       }
       :focus-visible { outline: 2px solid #22d3ee; outline-offset: 3px; }
       dialog { background: #181818; color: #eee; border: 1px solid #666; padding: 24px; width: min(560px, calc(100vw - 64px)); max-height: 85vh; overflow-y: auto; }
@@ -1469,8 +1476,24 @@
       <div id="keybind-controls"></div>
       <p id="keybind-note" class="hint" role="status">Keybinds are saved on this device.</p>
       <div class="actions">
-        <button id="ashley-keybinds">Controls for Ashley</button>
+        <button id="ashley-keybinds" title="Currently loads Ashley’s keybinds">Load player keybinds</button>
         <button id="reset-keybinds">Reset keybinds</button>
+        <button id="keybind-image-toggle" aria-controls="keybind-image" aria-expanded="false">Show keyboard image</button>
+      </div>
+      <div id="keybind-image" hidden style="max-width: 460px">
+        <div id="keybind-pickers">
+          <label>Keyboard<select id="keybind-layout"></select></label>
+          <label>Keymap<select id="keybind-keymap" title="Changes the letters and symbols in the image only"></select></label>
+        </div>
+        <canvas id="keybind-preview" role="img" aria-label="Keyboard with current keybinds" style="display: block; width: 100%; margin-top: 12px; cursor: pointer"></canvas>
+        <p class="hint">Click a bound key to toggle its highlight.</p>
+        <p id="keybind-missing" class="hint" role="status" hidden></p>
+        <div class="actions" style="margin-top: 12px; align-items: center">
+          <button id="keybind-copy" class="ui-button" data-appearance="primary">Copy image</button>
+          <button id="keybind-download">Download</button>
+          <label><input id="keybind-light" type="checkbox" role="switch"> Light theme</label>
+        </div>
+        <p id="keybind-image-note" class="hint" role="status"></p>
       </div>
       <h2>Custom</h2>
       <label>Zen board width <select id="solo-width" aria-describedby="solo-width-help">

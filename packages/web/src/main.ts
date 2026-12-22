@@ -104,10 +104,10 @@ const countdownOverlay = document.querySelector<HTMLElement>("#sprint-countdown"
 let resetOnFinesseFault = false;
 let soundOnFinesseFault = false;
 const bindings = loadKeybinds();
-const cancelKeyCapture = setupKeybinds(bindings);
 const multiplayerSkins = new MultiplayerSkinPreference();
 setupMultiplayerSkinSetting(multiplayerSkins);
 const soundPlayer = new SoundPlayer();
+const cancelKeyCapture = setupKeybinds(bindings, soundPlayer);
 const music = new ZenMusic(() => soundPlayer.audio(), () => localStorage);
 const sounds = new SoundState(() => localStorage, (pack, signal, mode) => soundPlayer.load(pack, signal, mode));
 const audioSettings = mountAudioSettings(document.querySelector<HTMLElement>("#audio-settings")!, music, sounds,

@@ -1,4 +1,6 @@
 import { ACTIONS, ASHLEY_KEYBINDS, DEFAULT_KEYBINDS, actionForKey, actionNames, keyLabel, parseKeybinds, type Action, type Keybinds } from "./keybinds";
+import type { SoundPlayer } from "./sound-player";
+import { setupKeybindImage } from "./keybind-image";
 import { updatePreferences, withPreferenceLock } from "./preference-storage";
 
 const storageKey = "42tris.keybinds";
@@ -14,7 +16,7 @@ export function loadKeybinds(): Keybinds {
   return structuredClone(DEFAULT_KEYBINDS);
 }
 
-export function setupKeybinds(bindings: Keybinds): () => void {
+export function setupKeybinds(bindings: Keybinds, player?: SoundPlayer): () => void {
   const container = document.querySelector<HTMLDivElement>("#keybind-controls")!;
   const buttons = new Map<Action, HTMLButtonElement[]>();
   let capture: { action: Action; slot: number } | null = null;
@@ -29,6 +31,7 @@ export function setupKeybinds(bindings: Keybinds): () => void {
     capture = null;
     refresh();
   }
+  const updateImage = setupKeybindImage(bindings, cancel, player);
   function save(change: (preferences: Keybinds) => Keybinds) {
     const previousCapture = capture;
     void withPreferenceLock(storageKey, () => {
@@ -40,6 +43,7 @@ export function setupKeybinds(bindings: Keybinds): () => void {
         Object.assign(bindings, preferences);
         if (capture === previousCapture) capture = null;
         refresh();
+        updateImage();
         note.textContent = saved ? "Keybinds saved on this device." : "Keybinds apply for this session; browser storage is unavailable.";
       } catch (error) {
         note.textContent = (error as Error).message;
