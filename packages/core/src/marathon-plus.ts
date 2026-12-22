@@ -324,9 +324,9 @@ export class MarathonPlusEngine {
       this.admitPacket(lines, phaseFrames);
       return;
     }
-    // Split 8+ line spikes into staggered windup waves of up to 4 lines.
+    // Split 8+ line spikes into up to 4 staggered windup waves of up to 4 lines.
     const chunks: number[] = [];
-    for (let left = lines; left > 0; left -= 4) {
+    for (let left = Math.min(lines, 16); left > 0; left -= 4) {
       chunks.push(Math.min(4, left));
     }
     const startFrame = Math.max(this.frame, this.windupWaitUntil);
