@@ -700,6 +700,43 @@ describe("Singleplayer Marathon+ determinism & pause", () => {
     expect(run.elapsedMs).toBe(pausedAt + 500);
     expect(run.marathonReplayState()!.frame).toBeGreaterThan(beforePause.frame);
   });
+
+  test("coincident game and Marathon+ deadlines run both steps at the shared timestamp", () => {
+    const run = new Singleplayer("marathon", 108, 0);
+    setupLinesAboveIce(run.game, 4);
+    Object.assign(run.game, { piece: Piece.I, rot: 1, x: 2, y: SPAWN_Y });
+    run.apply(Input.HardDrop, 0);
+
+    for (let f = 1; f <= 10; f++) {
+      const deadline = f * FRAME_MS;
+      expect(run.game.nextStepAt).toBe(deadline);
+      run.tick(deadline);
+      expect(run.marathonReplayState()!.frame).toBe(f);
+      expect(run.marathonReplayState()!.lastTickMs).toBe(deadline);
+    }
+
+    // Trigger a frost wave top-out on the exact coincident deadline of a game step.
+    const frostRun = new Singleplayer("marathon", 91, 0);
+    for (let i = 0; i < 40; i++) {
+      setupLinesAboveIce(frostRun.game, 0);
+      Object.assign(frostRun.game, { piece: Piece.I, rot: 1, x: 2, y: SPAWN_Y });
+      frostRun.apply(Input.HardDrop, 0);
+      setupLinesAboveIce(frostRun.game, 1);
+      frostRun.game.board[25 * 10] = Piece.Z;
+      Object.assign(frostRun.game, { piece: Piece.I, rot: 1, x: 2, y: SPAWN_Y });
+      frostRun.apply(Input.HardDrop, 0);
+    }
+    frostRun.tick(FRAME_MS);
+    expect(frostRun.marathonReplayState()!.nextFrostFrame).toBe(601);
+    frostRun.tick(600 * FRAME_MS);
+    expect(frostRun.result).toBeNull();
+    expect(frostRun.game.nextStepAt).toBe(601 * FRAME_MS);
+    frostRun.game.board[0] = Piece.Z;
+    frostRun.tick(601 * FRAME_MS);
+    expect(frostRun.result?.outcome).toBe("failed");
+    expect(frostRun.result?.elapsedMs).toBe(601 * FRAME_MS);
+    expect(frostRun.marathonReplayState()!.frame).toBe(601);
+  });
 });
 
 test("time alone does not advance the stage and earned grades stay a surprise until results", () => {

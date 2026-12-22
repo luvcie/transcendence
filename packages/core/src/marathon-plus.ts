@@ -310,7 +310,7 @@ export class MarathonPlusEngine {
     this.queue.push({
       id: ++this.nextPacketId,
       lines,
-      status: phaseFrames >= 1 ? "travel" : "spawn",
+      status: "travel",
       phaseFrames,
       framesInStatus: 0,
     });
@@ -324,18 +324,10 @@ export class MarathonPlusEngine {
       this.admitPacket(lines, phaseFrames);
       return;
     }
-    // Split 8+ line spikes into up to 4 staggered windup waves (cap 16 per burst).
-    const cap = 16;
-    const base = Math.floor(cap / 4);
-    const slots = [base, base, base, base];
-    let rem = cap - 4 * base;
-    for (let i = 0; i < rem; i++) slots[3 - i]++;
+    // Split 8+ line spikes into staggered windup waves of up to 4 lines.
     const chunks: number[] = [];
-    let left = lines;
-    for (let i = 0; i < slots.length && left > 0; i++) {
-      const amt = Math.min(slots[i], left);
-      left -= amt;
-      chunks.push(amt);
+    for (let left = lines; left > 0; left -= 4) {
+      chunks.push(Math.min(4, left));
     }
     const startFrame = Math.max(this.frame, this.windupWaitUntil);
     for (let i = 0; i < chunks.length; i++) {
@@ -575,7 +567,7 @@ export class MarathonPlusEngine {
       if (packet.status === "spawn") continue;
       packet.framesInStatus++;
       if (packet.status === "travel" && packet.framesInStatus >= MARATHON_GARBAGE_TRAVEL_FRAMES) {
-        packet.status = packet.phaseFrames >= 1 ? "caution" : "spawn";
+        packet.status = "caution";
         packet.framesInStatus = 0;
       } else if (packet.status === "caution" && packet.framesInStatus >= packet.phaseFrames) {
         packet.status = "danger";

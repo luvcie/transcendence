@@ -126,7 +126,7 @@ export class Singleplayer {
       const at = Math.min(gameNext, marathonNext);
       if (at > target || !Number.isFinite(at)) break;
       this.game.tick(at);
-      if (marathonNext < gameNext) this.marathonEngine!.stepFrame(at);
+      if (marathonNext <= gameNext) this.marathonEngine!.stepFrame(at);
       if (this.inspect(at)) return;
     }
     this.game.tick(target);
