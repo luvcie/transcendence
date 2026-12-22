@@ -51,8 +51,8 @@ test("maps roster IDs to distinct board cells, names and scores", () => {
   h.state.scores = [2, 4, 1];
   h.view.render(h.state);
   expect(h.grid.children.map(card => label(card).textContent)).toEqual(["<Ada> · 2 points", "Bea · 4 points", "p2 · 1 points"]);
-  expect(board(h.grid.children[0]).tiles[0]).toEqual({ color: "#ef4444", x: 0, y: 570 });
-  expect(board(h.grid.children[1]).tiles[0]).toEqual({ color: "#f97316", x: 0, y: 570 });
+  expect(board(h.grid.children[0]).tiles[0]).toEqual({ color: "#ef4444", x: 0, y: 690 });
+  expect(board(h.grid.children[1]).tiles[0]).toEqual({ color: "#f97316", x: 0, y: 690 });
   expect(board(h.grid.children[0])).not.toBe(board(h.grid.children[1]));
   h.view.dispose();
 });
@@ -198,7 +198,7 @@ test.each([4, 5, 6, 7, 8, 9, 10, 11, 12])("preserves %i-column board proportions
   const h = harness(8, width);
   h.view.render(h.state);
   const canvases = h.grid.children.map(board);
-  canvases.forEach(canvas => { expect(canvas.width).toBe(width * 30); expect(canvas.height).toBe(600); });
+  canvases.forEach(canvas => { expect(canvas.width).toBe(width * 30); expect(canvas.height).toBe(720); });
   expect(h.grid.getAttribute("style")).toContain(`--replay-board-track: ${width}fr`);
   expect(h.grid.getAttribute("style")).toContain("repeat(4,");
   h.document.root.width = 350; h.view.resize();

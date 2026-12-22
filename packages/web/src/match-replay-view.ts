@@ -77,7 +77,8 @@ export function mountMatchReplay(root: HTMLElement, options: {
   function resize() {
     if (disposed || !state) return;
     const layout = matchReplayLayout(state.roster.length, Math.max(0, root.getBoundingClientRect().width - 24), state.width);
-    grid.setAttribute("style", `grid-template-columns: repeat(${layout.columns}, minmax(0, ${layout.cardWidth}px)); gap: ${layout.gap}px; --replay-board-track: ${layout.boardWidth}fr`);
+    const sky = Math.ceil(Math.max(0, layout.cardWidth - 24) * 4 / (10 + layout.boardWidth));
+    grid.setAttribute("style", `grid-template-columns: repeat(${layout.columns}, minmax(0, ${layout.cardWidth}px)); gap: ${layout.gap}px; --replay-board-track: ${layout.boardWidth}fr; --board-ratio: ${layout.boardWidth / 10}; --replay-sky: ${sky}px`);
   }
   const Observer = document.defaultView?.ResizeObserver;
   const observer = Observer ? new Observer(resize) : undefined;

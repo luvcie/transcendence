@@ -1,6 +1,6 @@
 # Core gameplay rules
 
-`42tris-tl-s2-v2` adopts Tetra League Season 2 clears and attacks while keeping
+`42tris-tl-s2-v3` adopts Tetra League Season 2 clears and attacks while keeping
 42tris handling and gravity. Local play uses the one-second practice lock profile;
 match play, including online practice, uses the league lock profile. Both profiles
 share a per-piece 15-reset budget and a 3,000ms grounded lifetime. A controller
@@ -38,12 +38,25 @@ of future client updates:
 
 ## Board, pieces and handling
 
-The board is 4 to 12 columns (default 10) by 40 rows. Rows 0 through 19 are hidden; rows 20 through
-39 are visible. Cell 0 is empty, IDs 1 through 7 are Z, L, O, S, I, J, T, and 8 is
-garbage. Pieces use a seeded splitmix32 RNG and a Fisher-Yates seven-bag shuffle.
-Default gravity is 500ms per cell with five previews. Spawn uses rotation 0 at
-`y = 18`, with `x = 4` for O and `x = 3` otherwise on a 10-wide board. Other widths shift the spawn by `floor((width - 10) / 2)`. Spawn collision or garbage
-overflow causes top-out; merely occupying hidden rows does not.
+The board has 4 to 12 columns (default 10) and 40 rows. Rows 20 through 39
+form the visible playfield. Rows 0 through 19 are the buffer. The renderer
+shows rows 16 through 19 above the ceiling without a grid. Cell 0 is empty,
+IDs 1 through 7 are Z, L, O, S, I, J, T, and 8 is garbage. Pieces use a seeded
+splitmix32 RNG and a Fisher-Yates seven-bag shuffle.
+
+Default gravity is 500ms per cell with five previews. Pieces spawn in rotation 0
+at `y = 17`, leaving row 19 free. On a 10-wide board, O spawns at `x = 4` and
+other pieces at `x = 3`. Other widths shift this by `floor((width - 10) / 2)`.
+
+Locking above the ceiling is allowed. A blocked spawn ends the game unless
+the last placement cleared a line (`lastWasClear`). After a clear, Clutch Clear
+tries one row higher at a time, stopping at the first legal position. Every
+block must fit within the 40 rows. The horizontal I can spawn at `y = -1`
+because its blocks occupy row 0. If no position fits, the game ends. Garbage
+pushed off row 0 always ends the game, even after a clear.
+
+Each recovered spawn increments `clutchCount`. An ordinary spawn resets it.
+Hold follows the same recovery rule and leaves the count unchanged.
 
 Hold is available once per placement. The `unlimitedHold` game option, set by
 local Zen and Tetorisu editor Play, allows any number of swaps before locking.
@@ -119,12 +132,14 @@ const resumed = Game.fromState(state, null); // An unconnected game.
 game.restoreState(state, null);
 ```
 
-Version 5 stores the board, preview queue, bag permutation/index and signed RNG
-state, configuration, current piece, hold and rotation eligibility. It also stores
-the lock profile, per-piece lock reset count, first-ground-contact timestamp and
-historical lowest position. It adds the league frame origin, next frame index,
-processed phase and lock duration in frames.
-Versions 1 through 4 are rejected; no implicit migration changes their continuation rules. It stores
+Version 6 adds `lastWasClear` and `clutchCount`. The decoder rejects snapshots
+from versions 1 through 5. Replays recorded with the previous rules and state
+version remain intact but cannot be played under these rules.
+
+The snapshot stores the board, preview queue, bag permutation/index and signed
+RNG state, configuration, current piece, hold, rotation eligibility, lock profile,
+per-piece lock reset count, first-ground-contact timestamp, historical lowest
+position, league frame origin, next frame index, processed phase, lock duration in frames,
 held controls, deadlines, accumulators, opening time, pause/top-out flags, last
 result, pending events and sequence. `stats` is derived from the saved last result,
 or the initial counters when no result exists. `config.unlimitedHold` is saved

@@ -186,5 +186,6 @@ export function formatTime(ms: number): string {
 
 export function finesseSummary(finesse: Readonly<FinesseStats>): string {
   const accuracy = finesseAccuracy(finesse);
-  return `${accuracy === null ? "—" : `${accuracy.toFixed(1)}%`} · ${finesse.faults} faults`;
+  if (accuracy === null) return "N/A";
+  return `${accuracy.toFixed(1)}% (${finesse.faults} ${finesse.faults === 1 ? "fault" : "faults"})`;
 }

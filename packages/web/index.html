@@ -77,7 +77,7 @@
       #guest-name-editor [data-edit-name] svg { width: 14px; height: 14px; flex: none; }
       #guest-name-editor form:not([hidden]) { display: inline; }
       #guest-name-editor input { width: 16em; max-width: 50vw; padding: 2px 4px; }
-      #game-view { flex: 1; min-height: 360px; container-type: size; --board-ratio: 1; --board: min(300px, calc((100cqw - 24px) / max(2, 1 + var(--board-ratio))), calc((100cqh - 90px) / 2)); }
+      #game-view { flex: 1; min-height: 360px; container-type: size; --board-ratio: 1; --board-aspect: 2.4; --board: min(300px, calc((100cqw - 24px) / max(2, 1 + var(--board-ratio))), calc((100cqh - 90px) / var(--board-aspect))); }
       .match-stage { display: flex; justify-content: center; align-items: start; }
       .game-layout, .game-readouts { display: contents; }
       .playfield { width: calc(var(--board) * (1 + var(--board-ratio)) + 24px); flex: none; }
@@ -87,9 +87,10 @@
       .game-feedback { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; }
       .game-feedback p { margin: 0; }
       summary { cursor: pointer; width: fit-content; padding: 6px 0; }
-      :is(.playfield, .opponent) canvas {
-        display: block; width: 100%; height: auto; outline: 1px solid #444;
-        width: round(nearest, 100%, calc(var(--canvas-columns, 10) * var(--device-pixel, 1px)));
+      :is(.playfield, .opponent) canvas { display: block; width: 100%; height: auto; }
+      :is(.playfield, .opponent) .preview-panel canvas {
+        width: round(nearest, 100%, calc(var(--canvas-columns, 5) * var(--device-pixel, 1px)));
+        outline: 1px solid #444;
       }
       :is(.playfield, .opponent, .skin-preview, #emoji-view) canvas { image-rendering: pixelated; }
       .hint { color: #aaa; font-size: 12px; line-height: 1.6; }
@@ -104,12 +105,17 @@
       #finesse-handling.applied .preset-label { opacity: 0; }
       #finesse-handling.applied .applied-label { opacity: 1; }
       @media (prefers-reduced-motion: reduce) { #finesse-handling span { transition: none; } }
-      .playfield { display: grid; grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2); align-items: start; gap: 12px; }
+      .playfield {
+        display: grid; grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2);
+        align-items: start; gap: 12px;
+        padding-top: calc(.4 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)));
+      }
       .preview-panel { min-width: 0; }
       .preview-panel p { margin: 0; padding: 2px 4px; background: #eee; color: #111; text-transform: uppercase; }
       #board { min-width: 0; }
       .game-stats { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; }
       .game-stats div { display: flex; gap: 8px; }
+      html:not([data-show-finesse]) .finesse-stat { display: none; }
       .game-stats dt { color: #aaa; }
       .game-stats dd { margin: 0; }
       .game-stats { align-items: center; }
@@ -152,7 +158,14 @@
       }
       .b2b-value:not([data-charged]) > :is(.surge-icon, .visually-hidden) { display: none; }
       .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-      .clear-result { color: #22d3ee; }
+      .clear-result { color: var(--ui-text); }
+      .clear-label { white-space: pre-line; }
+      .clear-attack {
+        display: inline-flex; align-items: center; gap: .2em; vertical-align: bottom;
+        color: #ffb86b; font-weight: bold; filter: drop-shadow(0 1px 1px #000);
+      }
+      .clear-attack:has(.clear-power:empty) { display: none; }
+      .clear-attack svg { width: 1.1em; height: 1.1em; }
       h2 { font-size: 16px; margin-top: 28px; }
       .keybind-row { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #383838; }
       .keybind-slot { display: flex; min-width: 0; }
@@ -288,12 +301,20 @@
       main:not([data-view=solo]):not([data-view=lobby]):not([data-view=waiting]) [data-result] { font-size: 13px; margin: 0 0 4px; }
       .online-notification { position: fixed; right: 24px; bottom: 24px; z-index: 2; margin: 0; padding: 10px 14px; background: #252525; border: 1px solid #666; }
       .match-active #game-view { margin-top: 8px; }
-      .board-frame { position: relative; min-width: 0; }
-      .garbage-meter { position: absolute; right: calc(100% + 3px); top: 0; bottom: 0; width: 7px; background: #292929; border: 1px solid #555; }
+      .board-frame {
+        position: relative; min-width: 0;
+        width: round(nearest, 100%, calc(10 * var(--board-ratio, 1) * var(--device-pixel, 1px)));
+        aspect-ratio: var(--board-ratio, 1) / 2;
+      }
+      @supports not (width: round(nearest, 100%, 1px)) {
+        .board-frame { width: 100%; }
+      }
+      .board-frame > canvas { position: absolute; left: 0; bottom: 0; }
+      .garbage-meter { position: absolute; right: calc(100% + 3px); top: 0; bottom: 0; margin: 0; width: 7px; background: #292929; border: 1px solid #555; }
       .garbage-fill { position: absolute; bottom: 0; width: 100%; height: var(--garbage, 0%); background: #ef5350; }
       .match-stage > [data-opponents] { display: none; }
       main.match-active { container-type: inline-size; }
-      .match-active .game-layout { --board: min(300px, calc((100cqw - 68px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / 2)); }
+      .match-active .game-layout { --board: min(300px, calc((100cqw - 68px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / var(--board-aspect))); }
       .match-active .match-stage { display: flex; justify-content: center; align-items: start; gap: 28px; }
       .match-active .playfield { width: calc(var(--board) * (1 + var(--board-ratio)) + 24px); flex: none; grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2); }
       .match-active .match-stage > [data-opponents] { display: grid; gap: 16px; }
@@ -302,11 +323,17 @@
       .opponent-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .opponent-score { display: block; font-size: 11px; line-height: 1.3; }
       .opponent-field { display: grid; align-items: start; }
-      .match-active[data-layout=duel] .opponent-field { width: calc(var(--board) * (1 + var(--board-ratio)) + 24px); grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2); gap: 12px; }
+      .match-active[data-layout=duel] .opponent-field {
+        width: calc(var(--board) * (1 + var(--board-ratio)) + 24px);
+        grid-template-columns: calc(var(--board) / 2) calc(var(--board) * var(--board-ratio)) calc(var(--board) / 2);
+        gap: 12px;
+        padding-top: calc(.4 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)));
+      }
       .match-active[data-layout=duel] .opponent-label { margin-left: calc(var(--board) / 2 + 12px); }
-      .match-active[data-layout=group] .game-layout { --board: min(300px, calc((100cqh - 90px) / 2), calc((100cqw - 68px) / max(4, 3 + var(--board-ratio)))); }
-      .match-active[data-layout=group] [data-opponents] { --small-board: min(120px, calc((100cqh - 190px) / 4), calc((100cqw - var(--board) * max(2, 1 + var(--board-ratio)) - 118px) / 4)); grid-template-columns: repeat(var(--opponent-columns), calc(var(--small-board) * var(--board-ratio))); gap: 14px 18px; }
+      .match-active[data-layout=group] .game-layout { --board: min(300px, calc((100cqh - 90px) / var(--board-aspect)), calc((100cqw - 68px) / max(4, 3 + var(--board-ratio)))); }
+      .match-active[data-layout=group] [data-opponents] { --small-board: min(120px, calc((100cqh - 190px) / (2 * var(--board-aspect))), calc((100cqw - var(--board) * max(2, 1 + var(--board-ratio)) - 118px) / 4)); grid-template-columns: repeat(var(--opponent-columns), calc(var(--small-board) * var(--board-ratio))); gap: 14px 18px; }
       .match-active[data-layout=group] .opponent-field { grid-template-columns: calc(var(--small-board) * var(--board-ratio)); }
+      .match-active[data-layout=group] .opponent-field > .board-frame { margin-top: calc(40% / var(--board-ratio, 1)); }
       .match-active[data-layout=group] .opponent .preview-panel { display: none; }
       .match-active[data-layout=group] .garbage-meter { width: 5px; }
       @media (max-width: 700px) {
@@ -317,8 +344,8 @@
         .room-bar { padding: 12px; }
         .room-bar .actions { width: 100%; }
         .view-heading { padding: 12px 0; }
-        .match-active .match-stage { --board: min(240px, calc((100cqw - 32px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / 2)); }
-        .match-active[data-layout=group] .match-stage { --board: min(260px, calc((100cqh - 90px) / 2), calc((100cqw - 32px) / max(3.4, 2.4 + var(--board-ratio)))); }
+        .match-active .match-stage { --board: min(240px, calc((100cqw - 32px) / max(4.2, 2.2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / var(--board-aspect))); }
+        .match-active[data-layout=group] .match-stage { --board: min(260px, calc((100cqh - 90px) / var(--board-aspect)), calc((100cqw - 32px) / max(3.4, 2.4 + var(--board-ratio)))); }
         .match-active[data-layout=group] [data-opponents] { --small-board: min(90px, calc((100cqw - var(--board) * max(2, 1 + var(--board-ratio)) - 42px) / 2)); grid-template-columns: repeat(2, calc(var(--small-board) * var(--board-ratio))); }
 
         .match-active .match-stage { gap: 12px; }
@@ -680,7 +707,7 @@
       .replay-timeline { display: flex; align-items: center; min-width: 0; height: 20px; }
       #replay-seek { width: 100%; min-width: 0; margin: 0; accent-color: #22d3ee; }
       main[data-replay] #guest-name-editor { display: none; }
-      main[data-view=sprintReplay] #game-view { min-height: 0; overflow-y: auto; --board: min(300px, calc((100cqw - 24px) / 2), max(180px, calc((100cqh - 100px) / 2))); }
+      main[data-view=sprintReplay] #game-view { min-height: 0; overflow-y: auto; --board: min(300px, calc((100cqw - 24px) / 2), max(180px, calc((100cqh - 100px) / var(--board-aspect)))); }
       main[data-view=sprintReplay] .game-footer { margin-top: 12px; }
       @media (max-width: 480px) {
         .replay-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -730,7 +757,7 @@
         main:is([data-view=solo], .match-active:not([data-replay])) #game-view {
           container-type: inline-size; min-height: 0; flex: none;
           --board: min(300px, calc((100cqw - 24px) / max(2, 1 + var(--board-ratio))),
-            max(120px, calc((100svh - var(--touch-cluster-size) - var(--touch-board-reserve) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 2)));
+            max(120px, calc((100svh - var(--touch-cluster-size) - var(--touch-board-reserve) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / var(--board-aspect))));
         }
         main[data-view=solo] .game-footer { width: min(100%, 624px); }
         main:is([data-view=solo], .match-active) .game-feedback { display: grid; }
@@ -794,7 +821,7 @@
         @media (max-width: 480px) {
           main { --touch-board-reserve: 165px; }
           .match-active[data-layout=duel] .match-stage {
-            --board: min(240px, calc((100cqw - 28px) / (2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / 2));
+            --board: min(240px, calc((100cqw - 28px) / (2 + 2 * var(--board-ratio))), calc((100cqh - 90px) / var(--board-aspect)));
           }
           #emoji-view.playing { --editor-play-reserve: calc(var(--touch-cluster-size) + 88px); }
           @media (max-width: 400px) {
@@ -834,10 +861,10 @@
               --phone-touch-reserve: min(var(--solo-touch-size), var(--phone-touch-limit));
               --solo-height: calc(100cqh - (100dvh - 100svh) - 2 * var(--phone-board-gap));
               --board: round(down, min(300px, (100cqw - 2 * (var(--solo-side-min) + var(--phone-board-gap))) / var(--board-ratio),
-                (var(--solo-height) - var(--phone-touch-reserve)) / 2), calc(10 * var(--device-pixel, 1px)));
+                (var(--solo-height) - var(--phone-touch-reserve)) / var(--board-aspect)), calc(10 * var(--device-pixel, 1px)));
               --solo-board-width: calc(var(--board) * var(--board-ratio));
               --solo-side: calc((100cqw - var(--solo-board-width)) / 2);
-              --solo-preview: clamp(44px, var(--solo-side) - var(--phone-board-gap), 64px);
+              --solo-preview: clamp(40px, min(var(--solo-side) - var(--phone-board-gap), (2 * var(--board) - 88px) / 3), 64px);
             }
             main[data-view=solo]:not(.match-active) :is(.match-stage, .game-footer) {
               grid-area: board; min-width: 0; width: auto;
@@ -858,10 +885,13 @@
             main[data-view=solo] #game-view > #game-touch-controls {
               grid-area: touch; margin: 0 auto;
               height: min(var(--solo-touch-size), (var(--phone-touch-width) - var(--phone-touch-gap)) / 2,
-                var(--solo-height) - 2 * var(--board));
+                var(--solo-height) - var(--board-aspect) * var(--board));
+            }
+            :is(main[data-view=solo]:not(.match-active), main.match-active:has(:where(#online:not([hidden])))) .game-footer {
+              padding-top: calc(.4 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)));
             }
             :is(main[data-view=solo]:not(.match-active) .game-footer, main.match-active:has(:where(#online:not([hidden]))) .game-footer, #editor-play-hud) {
-              height: calc(2 * var(--board)); margin-block: 0; display: grid; pointer-events: none;
+              height: calc(var(--board-aspect) * var(--board)); margin-block: 0; display: grid; pointer-events: none;
               grid-template-rows: calc(26px + var(--solo-preview) * .6) repeat(2, auto) 1fr auto auto;
               font-size: clamp(9px, var(--solo-preview) / 5.6, 12px); line-height: 1.25; text-align: center;
               overflow-wrap: anywhere;
@@ -876,7 +906,7 @@
             :is(main[data-view=solo], #editor-play-hud) .game-stats :is(.combo-stat, .finesse-stat) { grid-column: 3; }
             :is(main[data-view=solo], main.match-active:has(:where(#online:not([hidden]))), #editor-play-hud) .game-stats .combo-stat { grid-row: 5; }
             :is(main[data-view=solo], main.match-active:has(:where(#online:not([hidden]))), #editor-play-hud) .game-stats .b2b-stat {
-              --b2b-size: clamp(36px, var(--solo-preview) * .8, 42px);
+              --b2b-size: clamp(28px, min(var(--solo-preview) * .8, var(--board, 200px) * .22), 42px);
               grid-row: 2; align-self: start; gap: 2px;
             }
             :is(main[data-view=solo], main.match-active:has(:where(#online:not([hidden]))), #editor-play-hud) .game-stats .finesse-stat { grid-row: 6; }
@@ -910,7 +940,7 @@
               & #online .room-bar button::after { content: ""; position: absolute; z-index: 1; inset: -5px -1px -9px; }
               & .phone-match-info { display: revert; }
               & .room-bar > .phone-match-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-              & .room-bar > .phone-match-info > :not(:first-child)::before { content: "·"; margin: 0 .45em; color: #888; }
+              & .room-bar > .phone-match-info > :not(:first-child)::before { content: ""; margin-left: .9em; }
               @media (max-width: 359px) {
                 & .room-bar > .phone-match-info > [data-short-code] { display: none; }
                 & .room-bar > .phone-match-info > [data-short-round]::before { content: none; }
@@ -947,7 +977,7 @@
                 --match-meter: 7px;
                 --board: round(down, min(300px,
                   (100cqw - var(--match-left) - var(--match-meter) - var(--phone-board-gap) - var(--match-right)) / var(--board-ratio),
-                  (100cqh - (100dvh - 100svh) - var(--phone-touch-reserve) - 2 * var(--phone-board-gap)) / 2),
+                  (100cqh - (100dvh - 100svh) - var(--phone-touch-reserve) - 2 * var(--phone-board-gap)) / var(--board-aspect)),
                   calc(10 * var(--device-pixel, 1px)));
                 --solo-preview: var(--match-left);
                 --match-next: min(60px, var(--match-right), var(--board) / 3.6);
@@ -958,12 +988,13 @@
               }
               & .match-stage {
                 display: grid; gap: 0;
+                padding-top: calc(.4 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)));
                 grid-template-rows: auto 1fr;
                 grid-template-areas: "hold field next" ". field opponents";
               }
               & .playfield { display: contents; }
               & .playfield > .board-frame { grid-area: field; }
-              & :is(#board, .opponent-field canvas) { aspect-ratio: var(--board-ratio) / 2; }
+              & :is(#board, .opponent-field canvas) { aspect-ratio: var(--board-ratio) / var(--board-aspect); }
               & .playfield > .preview-panel > p { padding: 2px; text-align: center; font-size: 11px; }
               & .playfield > .preview-panel:first-child { grid-area: hold; margin-right: var(--match-meter); }
               & .playfield > .preview-panel:last-child {
@@ -996,10 +1027,11 @@
               & .opponent { display: grid; justify-items: center; gap: 3px; position: relative; }
               & .opponent:not([data-focused]), & .opponent .preview-panel { display: none; }
               & .opponent-field {
-                grid-row: 2; width: 100%; grid-template-columns: minmax(0, min(100% - 1px,
-                  (2 * var(--board) - 3 * var(--match-next) - 132px) * var(--board-ratio) / 2));
+                grid-row: 2; width: 100%; padding-top: 0; grid-template-columns: minmax(0, min(100% - 1px,
+                  (2 * var(--board) - 3 * var(--match-next) - 132px) * var(--board-ratio) / var(--board-aspect)));
                 justify-content: center; padding-left: 3px;
               }
+              & .opponent-field > .board-frame { margin-top: calc(40% / var(--board-ratio, 1)); }
               & .opponent .garbage-meter { right: 100%; width: 3px; border-width: 0; }
               & .opponent :is(.opponent-phone-name, .opponent-phone-score) {
                 width: 100%; min-width: 0; margin: 0; text-align: center; font-size: 10px; line-height: 1.2;
@@ -1092,20 +1124,34 @@
         }
       }
       @media (pointer: fine) and (min-width: 701px) {
+        /* Let the transparent spawn area share the header without blocking its controls. */
+        main[data-view=solo]:not(.match-active) .app-header { min-height: 96px; }
+        main[data-view=solo]:not(.match-active) #game-view {
+          position: relative; z-index: 1; margin-top: -96px; pointer-events: none;
+        }
+        main[data-view=solo]:not(.match-active) #game-view :is(button, a, input, select, summary),
+        main[data-view=solo]:not(.match-active) #sprint-result { pointer-events: auto; }
+        main:not([data-replay]):not(.match-active) .game-layout {
+          --board: min(300px, calc((100cqw - 24px) / max(2, 1 + var(--board-ratio))), calc((100cqh - 54px) / var(--board-aspect)));
+        }
         main:not([data-replay]) .game-layout {
           --hud-side: calc(var(--board) / 2);
           --hud-gap: 12px;
           --hud-hold-end: calc(1rlh + 9px + .6 * round(nearest, var(--hud-side), 5 * var(--device-pixel, 1px)));
           --hud-height: calc(2 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)));
           display: grid; justify-content: center; grid-template-columns: max-content;
-          & :is(.match-stage, .game-footer) { grid-area: 1 / 1; }
+          grid-template-rows: auto auto;
+          & .match-stage { grid-area: 1 / 1; }
+          & .game-footer { grid-area: 1 / 1 / 3 / 2; display: grid; grid-template-rows: subgrid; }
+          & .game-readouts { grid-row: 1; margin-top: calc(.4 * round(nearest, var(--board), 10 * var(--device-pixel, 1px))); }
+          & #zen-status { grid-row: 2; }
           & .game-footer {
             width: calc(var(--board) * (1 + var(--board-ratio)) + 24px);
             margin: 0; justify-self: start;
             pointer-events: none;
           }
-          & .game-feedback { display: block; }
-          & #zen-status { margin-top: 8px; pointer-events: auto; }
+          & .game-feedback { display: contents; }
+          & #zen-status { margin: 8px 0 0; text-align: center; pointer-events: auto; }
           & .playfield > .preview-panel { text-align: center; }
           /* Reserve space under the queue when the local board is short. */
           & .playfield > .preview-panel:last-child {
@@ -1114,7 +1160,7 @@
           }
         }
         main.match-active[data-layout=group]:not([data-replay]) [data-opponents] {
-          --small-board: min(120px, (100cqh - 190px) / 4,
+          --small-board: min(120px, (100cqh - 190px) / (2 * var(--board-aspect)),
             (100cqw - var(--board) * (1 + var(--board-ratio)) - 52px - (var(--opponent-columns) - 1) * 18px)
               / (var(--opponent-columns) * var(--board-ratio)));
         }
@@ -1142,7 +1188,7 @@
             text-wrap: balance; pointer-events: auto;
           }
         }
-        @container (height < 530px) {
+        @container (height < 594px) {
           main:not([data-replay]) .game-layout .game-readouts {
             display: block; height: auto;
             & .game-stats {
@@ -1166,7 +1212,10 @@
       #match-replay-host { overflow-y: auto; flex: 1; min-height: 0; }
       .match-replay { min-width: 0; width: 100%; }
       .match-replay-grid { display: grid; justify-content: center; align-items: start; padding: 0 12px 12px; }
-      .match-replay .opponent .opponent-field { display: grid; width: 100%; grid-template-columns: 5fr var(--replay-board-track) 5fr; gap: 12px; }
+      .match-replay .opponent .opponent-field {
+        display: grid; width: 100%; grid-template-columns: 5fr var(--replay-board-track) 5fr; gap: 12px;
+        padding-top: var(--replay-sky, 0px);
+      }
       .match-replay .opponent .opponent-field .preview-panel { display: block; font-size: 11px; }
       .match-replay .opponent .opponent-label { margin: 8px 0 0; line-height: 1.5; }
       .match-replay-queue, .match-replay-effect { font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; margin: 4px 0 0; }
@@ -1362,7 +1411,7 @@
           <p>Hold</p>
           <canvas id="hold-preview" width="150" height="90" aria-label="Hold empty"></canvas>
         </aside>
-        <div class="board-frame"><div data-local-meter class="garbage-meter" hidden role="meter" aria-label="Your incoming garbage lines" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0"><div class="garbage-fill"></div></div><canvas id="board" width="300" height="600" aria-label="42tris playfield"></canvas><div id="sprint-countdown" hidden aria-live="polite"></div><div class="phone-match-info" data-match-status hidden role="status"></div></div>
+        <div class="board-frame"><div data-local-meter class="garbage-meter" hidden role="meter" aria-label="Your incoming garbage lines" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0"><div class="garbage-fill"></div></div><canvas id="board" width="300" height="720" aria-label="42tris playfield"></canvas><div id="sprint-countdown" hidden aria-live="polite"></div><div class="phone-match-info" data-match-status hidden role="status"></div></div>
         <aside class="preview-panel">
           <p>Next</p>
           <canvas id="next-preview" width="150" height="450" aria-label="Next pieces"></canvas>
@@ -1376,12 +1425,20 @@
         <div class="b2b-stat"><dt>B2B</dt>
           <dd class="b2b-value" id="b2b-value">
             <span class="surge-icon" id="surge-icon" aria-hidden="true" hidden></span>
-            <span class="b2b-count" id="b2b-count">—</span><span class="visually-hidden">, Surge charged</span>
+            <span class="b2b-count" id="b2b-count">0</span><span class="visually-hidden">, Surge charged</span>
           </dd>
         </div>
-        <div class="finesse-stat"><dt>Finesse</dt><dd id="finesse-count">— · 0 faults</dd></div>
+        <div class="finesse-stat"><dt>Finesse</dt><dd id="finesse-count">N/A</dd></div>
       </dl>
-      <p class="clear-result" id="clear-result" role="status"></p>
+      <p class="clear-result" id="clear-result" role="status">
+        <span class="clear-label" id="clear-label"></span>
+        <span class="clear-attack" title="Attack">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 14 18 3l4-1-1 4-11 11M5 12l7 7M8.5 15.5 3 21M2 20l2 2"/>
+          </svg>
+          <span class="visually-hidden">Attack </span><span class="clear-power" id="clear-power"></span>
+        </span>
+      </p>
       </div>
       <p id="zen-status" class="hint" hidden></p>
       </div>
@@ -1455,6 +1512,10 @@
         <div data-search="Ghost piece translucent hard drop">
           <label><input id="ghost-preview" type="checkbox" checked aria-describedby="ghost-help"> Ghost piece</label>
           <p id="ghost-help" class="hint">Show a translucent piece where a hard drop would land.</p>
+        </div>
+        <div data-search="Show finesse accuracy faults game statistics">
+          <label><input id="show-finesse" type="checkbox" aria-describedby="finesse-help"> Show finesse</label>
+          <p id="finesse-help" class="hint">Show finesse accuracy and fault count during play.</p>
         </div>
         <div data-search="Fast skins lower resolution performance">
           <label><input id="fast-skins" type="checkbox" aria-describedby="fast-skins-help"> Fast skins</label>

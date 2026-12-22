@@ -134,6 +134,8 @@ const unlockSounds = () => {
 window.addEventListener("pointerdown", unlockSounds);
 window.addEventListener("keydown", unlockSounds);
 let showGhost = setupDisplayToggle("#ghost-preview", "42tris.ghost", enabled => { showGhost = enabled; });
+const setShowFinesse = (enabled: boolean) => { document.documentElement.toggleAttribute("data-show-finesse", enabled); };
+setShowFinesse(setupDisplayToggle("#show-finesse", "42tris.showFinesse", setShowFinesse));
 setFastSkins(setupDisplayToggle("#fast-skins", "42tris.fastSkins", setFastSkins));
 void setupSurgeIcon();
 setupTouchDisplaySettings(coarsePointer);
@@ -342,7 +344,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   inputMount.setTouchBlocked(false);
   showView("solo");
   refreshHud();
-  status.textContent = `${SINGLEPLAYER_MODES[mode].name} · ${solo.game.width} wide`;
+  status.textContent = `${SINGLEPLAYER_MODES[mode].name} (${solo.game.width} wide)`;
   inputMount.clear();
   if (mode === "zen" && (document.hidden || !document.hasFocus() || settingsDialog.open)) {
     solo.setPaused(true, performance.now());
@@ -631,7 +633,7 @@ function backToResults(): void {
   stopPlayback();
   showView("solo");
   resultPanel.hidden = !solo?.result;
-  status.textContent = solo ? `${SINGLEPLAYER_MODES[solo.mode].name} · ${solo.game.width} wide` : "";
+  status.textContent = solo ? `${SINGLEPLAYER_MODES[solo.mode].name} (${solo.game.width} wide)` : "";
   refreshHud();
   if (solo?.result) document.querySelector<HTMLElement>("#sprint-result-title")!.focus({ preventScroll: true });
 }
@@ -679,7 +681,7 @@ async function watchSprintReplay(): Promise<void> {
   replayBar.hidden = false;
   inputMount.clear();
   lastFrameAt = null;
-  status.textContent = `40 lines · ${next.outcome === "complete" ? "completed attempt" : "topped out attempt"}`;
+  status.textContent = `40 lines, ${next.outcome === "complete" ? "completed attempt" : "topped out attempt"}`;
   display = snapshotDisplay(playback.state);
   refreshHud();
   syncPlaybackControls();
@@ -695,16 +697,16 @@ function refreshHud() {
   setText(elapsedTime, formatTime(playback ? playback.elapsedMs : solo?.elapsedMs ?? 0));
   renderStats(display, sprint, !!online && phonePortrait.matches);
   setHidden(zenStatus, playback !== null || (!display.zen && (!sprint || !!solo?.started)));
-  setText(zenStatus, online ? "Online practice · Ctrl+Z to undo; restart resets your board."
-    : sprint ? "Sprint 40L · Make your first move to start the clock."
-    : "Zen · Ctrl+Z to undo");
+  setText(zenStatus, online ? "Ctrl+Z to undo. Restart resets your board."
+    : sprint ? "Make your first move to start the clock."
+    : "Ctrl+Z to undo");
   if (solo?.result && !online && !playback && resultPanel.hidden) {
     holdExit.cancel();
     volumeOverlay.hide();
     const result = solo.result;
     setText(document.querySelector("#sprint-result-title")!, result.outcome === "complete" ? "Sprint complete" : "Topped out");
     setText(document.querySelector("#result-time")!, formatTime(result.elapsedMs));
-    setText(document.querySelector("#result-lines")!, `${result.stats.lines} / 40 lines cleared${result.outcome === "failed" ? " · Attempt failed" : ""}`);
+    setText(document.querySelector("#result-lines")!, `${result.stats.lines} / 40 lines cleared${result.outcome === "failed" ? ". Attempt failed." : ""}`);
     setText(document.querySelector("#result-pieces")!, `${result.stats.pieces} pieces placed`);
     setText(document.querySelector("#result-finesse")!, `Finesse ${finesseSummary(result.finesse)}`);
     setHidden(resultPanel, false);
@@ -850,7 +852,7 @@ function frame(now: number) {
         details.push(`${score} ${score === 1 ? "point" : "points"}`);
         if (cp.state.players[index].game.state.topOut) details.push("Top out");
       }
-      const label = details.join(" · ");
+      const label = details.join(", ");
       if (status.textContent !== label) status.textContent = label;
       setHidden(status, session.room?.phase === "waiting");
     }

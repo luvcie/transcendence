@@ -44,6 +44,14 @@ export function cellPixels(cssCell: number, ratio: number) {
   return Math.max(1, Math.round(cssCell * ratio));
 }
 
+export function canvasPixelWidth(canvas: HTMLCanvasElement) {
+  const size = sizes.get(canvas);
+  if (!size || size.width <= 0) return 1;
+  // Small grids can lose a one-device-pixel stroke when Chromium scales its preview.
+  const pixels = size.width / size.columns <= 12 ? 1.5 : 1 / ratio;
+  return Math.max(1, pixels * canvas.width / size.width);
+}
+
 export function fitCanvas(canvas: HTMLCanvasElement, columns: number, rows: number) {
   let cell = 30;
   if (canvas.style) {

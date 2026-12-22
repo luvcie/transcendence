@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_HANDLING, Input, Piece, ROWS } from "@42tris/core";
+import { COLS, DEFAULT_HANDLING, Game, Input, MINOS, Piece, ROWS, SPAWN_Y, spawnX, type PieceId } from "@42tris/core";
 import { SprintRecorder, verifySprintReplayExecution } from "@42tris/replay";
 import { Singleplayer, SINGLEPLAYER_MODES, formatTime, finesseSummary } from "./src/singleplayer";
 import { bindGameStats, snapshotDisplay } from "./src/game-display";
+import { GameSounds } from "./src/game-sounds";
 import { SprintPlayback } from "./src/sprint-playback";
 import { createHomePreferences } from "./src/home-contract";
 import { sprintRecordingFor, startSprintRecording } from "./src/sprint-recording";
@@ -182,7 +183,8 @@ test("mutable clear statistics, the B2B value and its Surge art, and attack labe
   expect(h.node("b2b-count").textContent).toBe("×2");
   expect(h.node("b2b-count").getAttribute("title")).toBe("2 back-to-back clears.");
   expect(h.node("b2b-value").getAttribute("data-charged")).toBeNull();
-  expect(h.node("clear-result").textContent).toBe("T-spin mini Double · All clear · Attack 5");
+  expect(h.node("clear-label").textContent).toBe("T-spin mini Double\nAll clear");
+  expect(h.node("clear-power").textContent).toBe("5");
   for (const [b2b, tint] of [
     [4, "#00ffcc"], [5, "#00ff99"], [8, "#00ff00"], [12, "#ffff00"], [16, "#ffc600"],
     [24, "#ff5500"], [30, "#ff0000"], [32, "#ff0011"], [48, "#ff0099"], [60, "#ff00ff"],
@@ -201,8 +203,9 @@ test("mutable clear statistics, the B2B value and its Surge art, and attack labe
   Object.assign(game, { stats: { ...game.stats, combo: -1, chainLength: 0, b2b: 0, surge: 0 } });
   h.refresh();
   expect(h.node("combo-count").textContent).toBe("0");
-  expect(h.node("clear-result").textContent).toBe("");
-  expect(h.node("b2b-count").textContent).toBe("—");
+  expect(h.node("clear-label").textContent).toBe("");
+  expect(h.node("clear-power").textContent).toBe("");
+  expect(h.node("b2b-count").textContent).toBe("0");
   expect(h.node("b2b-value").getAttribute("data-charged")).toBeNull();
   expect(h.node("b2b-value").getAttribute("style")).toBeNull();
 });
@@ -280,7 +283,7 @@ test("restart and Zen/Sprint switching reset statistics, timer and visibility", 
   h.context.solo!.tick(250);
   h.context.solo!.apply(Input.HardDrop, 300);
   h.refresh();
-  expect(h.node("zen-status").textContent).toBe("Zen · Ctrl+Z to undo");
+  expect(h.node("zen-status").textContent).toBe("Ctrl+Z to undo");
   for (const mode of ["sprint", "zen", "sprint"] as const) {
     h.context.solo = new Singleplayer(mode, 108, 0);
     h.context.display = h.context.solo.game;
@@ -289,7 +292,7 @@ test("restart and Zen/Sprint switching reset statistics, timer and visibility", 
     expect(h.node("elapsed-time").textContent).toBe("0:00.000");
     expect(h.node("sprint-clock").hidden).toBe(mode !== "sprint");
     expect(h.node("finesse-count").textContent).toBe(finesseSummary(h.context.solo.game.finesse));
-    expect(h.node("clear-result").textContent).toBe("");
+    expect(h.node("clear-label").textContent).toBe("");
   }
 });
 
@@ -301,7 +304,7 @@ test.each(["complete", "failed"])("%s results keep text, focus and repeated refr
   expect(h.node("sprint-result").hidden).toBe(false);
   expect(h.node("sprint-result-title").textContent).toBe(outcome === "complete" ? "Sprint complete" : "Topped out");
   expect(h.node("result-time").textContent).toBe("0:12.345");
-  expect(h.node("result-lines").textContent).toBe(`40 / 40 lines cleared${outcome === "failed" ? " · Attempt failed" : ""}`);
+  expect(h.node("result-lines").textContent).toBe(`40 / 40 lines cleared${outcome === "failed" ? ". Attempt failed." : ""}`);
   expect(h.node("result-pieces").textContent).toBe("102 pieces placed");
   expect(h.node("result-finesse").textContent).toBe(`Finesse ${finesseSummary(h.context.solo!.result!.finesse)}`);
   expect(h.context.document.focused).toBe(h.node("sprint-result-title"));
@@ -336,8 +339,8 @@ test("multiplayer frame displays checkpoint statistics, score, top-out and waiti
   };
   h.context.online = { session, update() {} };
   h.frame(100);
-  expect(h.node("status").textContent).toBe("Player (you) · 1 point");
-  expect(h.node("zen-status").textContent).toBe("Online practice · Ctrl+Z to undo; restart resets your board.");
+  expect(h.node("status").textContent).toBe("Player (you), 1 point");
+  expect(h.node("zen-status").textContent).toBe("Ctrl+Z to undo. Restart resets your board.");
   const replacement = new Singleplayer("zen", 108, 0).game;
   replacement.tick(250);
   replacement.apply(Input.HardDrop, 251);
@@ -348,7 +351,7 @@ test("multiplayer frame displays checkpoint statistics, score, top-out and waiti
   session.checkpoint.state.scores[0] = 3;
   next.state.topOut = true;
   h.frame(116);
-  expect(h.node("status").textContent).toBe("Player (you) · 3 points · Top out");
+  expect(h.node("status").textContent).toBe("Player (you), 3 points, Top out");
   expect(h.node("finesse-count").textContent).toBe(finesseSummary(snapshotDisplay(next).finesse));
   expect(h.node("b2b-count").textContent).toBe("5");
   expect(h.node("b2b-value").getAttribute("data-charged")).toBe("");
@@ -402,4 +405,44 @@ test("Sprint replay playback, seeking and exit restore the live result and repla
   expect(h.node("result-time").textContent).toBe(formatTime(run.result!.elapsedMs));
   expect(h.node("elapsed-time").textContent).toBe(formatTime(run.elapsedMs));
   expect(h.node("finesse-count").textContent).toBe(finesseSummary(run.game.finesse));
+});
+
+test("GameSounds triggers clutch event on post-clear clutch spawn and hold clutch spawn", () => {
+  const clips: string[] = [];
+  const pack = { name: "Clutch", clutch: "https://example.com/clutch.ogg", hold: "https://example.com/hold.ogg" };
+  const sounds = new GameSounds(() => pack, next => { for (const c of next) clips.push(c.url); });
+
+  const g = new Game(108);
+  g.tick(0);
+  g.apply(Input.Hold, 0);
+  const held = g.held!;
+  sounds.observe(g, g);
+  clips.length = 0;
+
+  // Post-clear clutch spawn triggers "clutch"
+  const next = g.previews[0] as PieceId;
+  g.board.fill(Piece.L, 39 * COLS, 39 * COLS + 8);
+  g.board[(SPAWN_Y + MINOS[next][0][1] - 1) * COLS + spawnX(next) + MINOS[next][0][0]] = Piece.Z;
+  g.board[(SPAWN_Y + MINOS[held][0][1] - 1) * COLS + spawnX(held) + MINOS[held][0][0]] = Piece.Z;
+  Object.assign(g, { piece: Piece.O, rot: 0, x: 8, y: 37 });
+  g.apply(Input.HardDrop, 1);
+  sounds.observe(g, g, Input.HardDrop);
+  expect(g.clutchCount).toBe(1);
+  expect(clips).toContain(pack.clutch);
+
+  // Hold clutch spawn triggers "clutch" even though clutchCount stays 1
+  clips.length = 0;
+  g.apply(Input.Hold, 2);
+  sounds.observe(g, g, Input.Hold);
+  expect(g.y).toBeLessThan(SPAWN_Y);
+  expect(clips).toContain(pack.clutch);
+
+  // Unobstructed next placement resets clutchCount and does not trigger "clutch"
+  clips.length = 0;
+  g.board.fill(0);
+  Object.assign(g, { piece: Piece.O, rot: 0, x: 8, y: 38 });
+  g.apply(Input.HardDrop, 3);
+  sounds.observe(g, g, Input.HardDrop);
+  expect(g.clutchCount).toBe(0);
+  expect(clips).not.toContain(pack.clutch);
 });

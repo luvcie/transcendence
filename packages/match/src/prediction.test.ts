@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { DEFAULT_HANDLING, FRAME_MS, Game, Input, LOCK_RESET_LIMIT, Piece, type GameState } from "@42tris/core";
+import { DEFAULT_HANDLING, FRAME_MS, Game, Input, LOCK_RESET_LIMIT, Piece, SPAWN_Y, type GameState } from "@42tris/core";
 import { Match, type MatchInput } from "./match";
 import { OwnerPrediction } from "./prediction";
 
@@ -312,4 +312,33 @@ test.each([11, 12])("%i-wide prediction and match restoration agree", width => {
   expect(inserted).toHaveLength(1);
   expect(inserted[0].holes.every(hole => hole >= 0 && hole < width)).toBe(true);
   expect(Match.fromState(match.saveState()).saveState()).toEqual(match.saveState());
+});
+
+test("match and owner prediction agree on Clutch Clear spawn recovery and survive checkpoint restore", () => {
+  const state = new Match(options).saveState();
+  const aGame = state.players[0].game;
+  const next = aGame.previews[0];
+  aGame.board.fill(Piece.L, 390, 398);
+  // Clearing the bottom row shifts these blockers into the two spawn rows.
+  for (const row of [SPAWN_Y - 1, SPAWN_Y]) {
+    aGame.board.fill(Piece.Z, row * 10 + 3, row * 10 + 5);
+  }
+  Object.assign(aGame.state, { piece: Piece.O, rot: 0, x: 8, y: 37 });
+
+  const match = Match.fromState(state);
+  const prediction = new OwnerPrediction(state, "a");
+  const action = input("a", 1, Input.HardDrop);
+  match.submit(action);
+  prediction.submit(action);
+  match.advanceToFrame(2);
+  prediction.advanceToFrame(2);
+
+  expectOwner(prediction, match);
+  const aState = match.playerState("a").state;
+  expect(aState.topOut).toBe(false);
+  expect(aState.clutchCount).toBe(1);
+  expect(aState.lastWasClear).toBe(true);
+  expect(aState.y).toBeLessThan(SPAWN_Y);
+  expect(aState.piece).toBe(next);
+  expect(Match.fromState(JSON.parse(JSON.stringify(match.saveState()))).saveState()).toEqual(match.saveState());
 });

@@ -6,7 +6,7 @@ import { boardEdges, copyBoardEdges } from "./board-edges";
 import { copyEvent, copyLock, GAME_STATE_VERSION, readGameState, type GameState } from "./game-state";
 import { kicksFor } from "./kicks";
 import { DEFAULT_HANDLING, FRAME_MS, validateHandling, type Handling } from "./handling";
-import { GARBAGE, SPAWN_Y, spawnX, type PieceId } from "./pieces";
+import { GARBAGE, MINOS, SPAWN_Y, spawnX, type PieceId } from "./pieces";
 import { LEAGUE_LOCK, LEAGUE_LOCK_DELAY_FRAMES, LOCK_RESET_LIMIT, MAX_GROUNDED_MS, PRACTICE_LOCK,
   PRACTICE_LOCK_DELAY_MS, lockDelay, validateLockProfile, type LockProfile } from "./lock-profile";
 
@@ -80,6 +80,8 @@ export class Game {
   // Rotation eligibility survives failed actions.
   lastWasRotation = false;
   lastKickIndex = 0;
+  lastWasClear = false;
+  clutchCount = 0;
 
   private bag: Bag;
   private gravityMs: number;
@@ -156,6 +158,7 @@ export class Game {
         piece: this.piece, rot: this.rot, x: this.x, y: this.y, dealt: this.dealt,
         topOut: this.topOut, held: this.held, holdUsed: this.holdUsed,
         lastWasRotation: this.lastWasRotation, lastKickIndex: this.lastKickIndex,
+        lastWasClear: this.lastWasClear, clutchCount: this.clutchCount,
         lastNow: this.lastNow, observedNow: this.observedNow, fallAcc: this.fallAcc, lockElapsed: this.lockElapsed,
         lockResets: this.lockResets, groundedAt: this.groundedAt, rotationResets: this.rotationResets, lowestY: this.lowestY,
         leagueOriginMs: this.leagueOriginMs, leagueFrame: this.leagueFrame,
@@ -252,6 +255,7 @@ export class Game {
         piece: this.piece, rot: this.rot, x: this.x, y: this.y, dealt: this.dealt,
         held: this.held, holdUsed: this.holdUsed, topOut: this.topOut,
         lastWasRotation: this.lastWasRotation, lastKickIndex: this.lastKickIndex,
+        lastWasClear: this.lastWasClear, clutchCount: this.clutchCount,
         fallAcc: this.fallAcc, lockElapsed: this.lockElapsed, readyMs: this.readyMs,
         lockResets: this.lockResets, groundedAt: this.groundedAt,
         rotationResets: this.rotationResets, lowestY: this.lowestY,
@@ -332,7 +336,7 @@ export class Game {
     if (this.holdLocked) return;
     const next = this.held;
     this.held = this.piece;
-    this.spawn(next ?? this.takeNext());
+    this.spawn(next ?? this.takeNext(), true);
     this.holdUsed = true;
   }
 
@@ -391,6 +395,7 @@ export class Game {
     this.sequence++;
     this.lastResult = result;
     this.events.push(result);
+    this.lastWasClear = rows.length > 0;
     if (overflow) this.topOut = true;
     else this.spawn();
     this.beginTurn();
@@ -729,7 +734,7 @@ export class Game {
     this.observedNow = nowMs;
   }
 
-  private spawn(piece = this.takeNext()): void {
+  private spawn(piece = this.takeNext(), fromHold = false): void {
     this.piece = piece;
     this.finesseInputs = 0;
     this.finesseInherited = this.leftHeld || this.rightHeld || this.softHeld;
@@ -745,11 +750,25 @@ export class Game {
     this.lockResets = this.rotationResets = 0;
     this.groundedAt = null;
     this.lowestY = SPAWN_Y;
-    if (!canPlace(this.board, this.piece, this.rot, this.x, this.y)) {
-      this.topOut = true;
-    } else {
+    if (canPlace(this.board, this.piece, this.rot, this.x, this.y)) {
+      if (!fromHold) this.clutchCount = 0;
       // A spawn that is already resting on the stack starts its grounded clock.
       this.noteGroundContact();
+      return;
     }
+    if (this.lastWasClear) {
+      const minos = MINOS[this.piece][this.rot];
+      const minY = -Math.min(minos[1], minos[3], minos[5], minos[7]);
+      for (let candidateY = SPAWN_Y - 1; candidateY >= minY; candidateY--) {
+        if (canPlace(this.board, this.piece, this.rot, this.x, candidateY)) {
+          this.y = candidateY;
+          this.lowestY = candidateY;
+          if (!fromHold) this.clutchCount++;
+          this.noteGroundContact();
+          return;
+        }
+      }
+    }
+    this.topOut = true;
   }
 }

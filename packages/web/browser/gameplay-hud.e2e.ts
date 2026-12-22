@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PNG } from "pngjs";
 
 interface Box {
   left: number;
@@ -18,6 +19,10 @@ function expectNoOverlap(a: Box, b: Box, tolerance = 0.5) {
 }
 
 async function startSolo(page: Page, mode: "Sprint 40L" | "Zen") {
+  // Zen waits for the soundtrack to decode before showing the board.
+  if (mode === "Zen") {
+    await page.addInitScript(() => localStorage.setItem("42tris.music.v1", JSON.stringify({ enabled: false, volume: 0.5 })));
+  }
   await page.goto("/");
   await page.getByRole("button", { name: new RegExp(`^${mode}\\b`) }).click();
   await page.getByRole("group", { name: `${mode} options`, exact: true })
@@ -29,10 +34,10 @@ async function measureSoloHud(page: Page, populateWorstCase = true) {
   return page.evaluate(worstCase => {
     // Populate multi-line clear/finesse/charged B2B synchronously before the next rAF repaint.
     if (worstCase) {
-      const clear = document.querySelector("#clear-result");
-      if (clear) clear.textContent = "T-spin mini Double · All clear · Attack 5";
+      document.querySelector("#clear-label")!.textContent = "T-spin mini Double\nAll clear";
+      document.querySelector("#clear-power")!.textContent = "5";
       const finesse = document.querySelector("#finesse-count");
-      if (finesse) finesse.textContent = "98.4% · 12 faults";
+      if (finesse) finesse.textContent = "98.4% (12 faults)";
       const b2bValue = document.querySelector("#b2b-value");
       const b2bCount = document.querySelector("#b2b-count");
       if (b2bValue && b2bCount) {
@@ -70,13 +75,42 @@ async function measureSoloHud(page: Page, populateWorstCase = true) {
   }, populateWorstCase);
 }
 
+test("finesse is hidden by default, keeps recording, and can be shown across reloads", async ({ page }) => {
+  await startSolo(page, "Sprint 40L");
+  const finesse = page.locator("#finesse-count");
+  await expect(finesse).toBeHidden();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(finesse).toHaveText(/\d+\.\d% \([1-9]\d* faults?\)/);
+
+  await page.locator("#nav-settings-button").click();
+  const setting = page.getByRole("checkbox", { name: "Show finesse" });
+  await expect(setting).not.toBeChecked();
+  await setting.focus();
+  await page.keyboard.press("Space");
+  await expect(setting).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(finesse).toBeVisible();
+  await expect(finesse).toHaveText(/\d+\.\d% \([1-9]\d* faults?\)/);
+
+  await startSolo(page, "Zen");
+  await expect(finesse).toBeVisible();
+  await page.locator("#nav-settings-button").click();
+  await expect(setting).toBeChecked();
+  await setting.uncheck();
+  await page.keyboard.press("Escape");
+  await expect(finesse).toBeHidden();
+});
+
 test("desktop solo places HUD beside the board, removes obsolete controls, and keeps alignment across widths", async ({ page }) => {
+  await page.addInitScript(() => { if (window === window.top) localStorage.setItem("42tris.showFinesse", "true"); });
   await page.setViewportSize({ width: 1280, height: 800 });
   await startSolo(page, "Sprint 40L");
 
   await expect(page.locator("#hold-button")).toHaveCount(0);
   await expect(page.locator(".game-footer details")).toHaveCount(0);
-  await expect(page.locator("#zen-status")).toHaveText("Sprint 40L · Make your first move to start the clock.");
+  await expect(page.locator("#zen-status")).toHaveText("Make your first move to start the clock.");
 
   // Drive real gameplay input so Hold preview, Sprint start, and wrapped Finesse text update.
   await page.keyboard.press("Shift");
@@ -85,7 +119,7 @@ test("desktop solo places HUD beside the board, removes obsolete controls, and k
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Space");
   await expect(page.locator("#zen-status")).toBeHidden();
-  await expect(page.locator("#finesse-count")).toHaveText(/\d+\.\d% · \d+ faults?/);
+  await expect(page.locator("#finesse-count")).toHaveText(/\d+\.\d% \(\d+ faults?\)/);
 
   for (const viewport of [{ width: 1280, height: 800 }, { width: 960, height: 900 }]) {
     await page.setViewportSize(viewport);
@@ -117,19 +151,23 @@ test("desktop solo places HUD beside the board, removes obsolete controls, and k
 
   // Zen shows the simplified undo hint without a dynamic undo count.
   await startSolo(page, "Zen");
-  await expect(page.locator("#zen-status")).toHaveText("Zen · Ctrl+Z to undo");
+  await expect(page.locator("#zen-status")).toHaveText("Ctrl+Z to undo");
   await page.keyboard.press("Space");
-  await expect(page.locator("#zen-status")).toHaveText("Zen · Ctrl+Z to undo");
+  await expect(page.locator("#zen-status")).toHaveText("Ctrl+Z to undo");
 });
 
 test("desktop short viewport falls back cleanly and larger root text stays clear of previews", async ({ page }) => {
+  await page.addInitScript(() => { if (window === window.top) localStorage.setItem("42tris.showFinesse", "true"); });
   await page.setViewportSize({ width: 1280, height: 560 });
   await startSolo(page, "Sprint 40L");
 
   const shortHud = await measureSoloHud(page);
   expect(shortHud.readoutsDisplay).toBe("block");
   expect(shortHud.statsGap).toEqual(["8px", shortHud.playfieldGap]);
-  expect(shortHud.statsCols).toBe(shortHud.playfieldCols);
+  const statsColumns = shortHud.statsCols.split(" ").map(parseFloat);
+  const boardColumns = shortHud.playfieldCols.split(" ").map(parseFloat);
+  expect(statsColumns).toHaveLength(boardColumns.length);
+  statsColumns.forEach((column, i) => expect(Math.abs(column - boardColumns[i])).toBeLessThan(0.1));
   expect(shortHud.clearResult.top).toBeGreaterThanOrEqual(shortHud.board.bottom - 0.5);
   expect(shortHud.b2b.top).toBeGreaterThanOrEqual(shortHud.holdCanvas.bottom);
   expect(shortHud.combo.top).toBeGreaterThanOrEqual(shortHud.nextCanvas.bottom);
@@ -154,6 +192,7 @@ test("phone portrait keeps board-side HUD and touch controls without overlap", a
   });
   try {
     const page = await context.newPage();
+    await page.addInitScript(() => { if (window === window.top) localStorage.setItem("42tris.showFinesse", "true"); });
     await startSolo(page, "Sprint 40L");
     await expect(page.locator("#game-touch-controls")).toBeVisible();
     await expect(page.locator("#zen-status")).toBeHidden();
@@ -224,4 +263,163 @@ test("Tetorisu Editor play mode retains its original below-board HUD layout", as
   expect(editor.statsGap).toEqual(["4px", "16px"]);
   expect(editor.hasClock).toBe(false);
   expect(editor.hasZenStatus).toBe(false);
+});
+
+async function measureClutchLayout(page: Page) {
+  return page.evaluate(() => {
+    const box = (selector: string): Box => {
+      const r = document.querySelector(selector)!.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const board = box("#board");
+    const meterEl = document.querySelector<HTMLElement>("[data-local-meter]")!;
+    // Sprint hides the shared meter. Measure it synchronously without changing gameplay.
+    const hidden = meterEl.hidden;
+    meterEl.hidden = false;
+    const meter = box("[data-local-meter]");
+    meterEl.hidden = hidden;
+    const touchEl = document.querySelector<HTMLElement>("#game-touch-controls")!;
+    return {
+      header: box(".app-header"),
+      board,
+      frame: box(".board-frame"),
+      holdPanel: box(".playfield > .preview-panel:first-child"),
+      nextPanel: box(".playfield > .preview-panel:last-child"),
+      meter,
+      touch: getComputedStyle(touchEl).display === "none" ? null : box("#game-touch-controls"),
+      ceilingY: board.top + board.height * 4 / 24,
+      scrollOverflow: document.documentElement.scrollHeight > window.innerHeight,
+    };
+  });
+}
+
+function countColoredPixels(image: PNG, region: { x0: number; y0: number; x1: number; y1: number }) {
+  const x0 = Math.max(0, Math.floor(region.x0));
+  const y0 = Math.max(0, Math.floor(region.y0));
+  const x1 = Math.min(image.width, Math.ceil(region.x1));
+  const y1 = Math.min(image.height, Math.ceil(region.y1));
+  let colored = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * image.width + x) * 4;
+      const r = image.data[i], g = image.data[i + 1], b = image.data[i + 2];
+      if (Math.max(r, g, b) > 50 && Math.max(r, g, b) - Math.min(r, g, b) > 20) colored++;
+    }
+  }
+  return colored;
+}
+
+test("desktop clutch-area aligns Hold, Next, and garbage meter with visible ceiling while keeping above-ceiling pieces visible", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await startSolo(page, "Sprint 40L");
+  await expect(page.locator("#board")).toBeVisible();
+
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 960, height: 900 }, { width: 720, height: 800 }, { width: 1280, height: 560 }]) {
+    await page.setViewportSize(viewport);
+    const layout = await measureClutchLayout(page);
+    expect(Math.abs(layout.frame.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.frame.bottom - layout.board.bottom)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.holdPanel.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.nextPanel.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.meter.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.meter.bottom - layout.board.bottom)).toBeLessThanOrEqual(1);
+    // The spawn area shares the header's space while remaining inside the viewport.
+    expect(layout.board.top).toBeLessThan(layout.header.bottom);
+    expect(layout.board.top).toBeGreaterThanOrEqual(0);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+
+  // Verify active spawning piece is visibly rendered above the visible board ceiling and left sky column stays clean.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const sprintLayout = await measureClutchLayout(page);
+  expect(sprintLayout.board.width).toBeGreaterThan(250);
+  const sprintShot = PNG.sync.read(await page.screenshot({ scale: "css", animations: "disabled" }));
+  const cell = sprintLayout.board.width / 10;
+  expect(countColoredPixels(sprintShot, {
+    x0: sprintLayout.board.left + 3 * cell,
+    y0: sprintLayout.header.top,
+    x1: sprintLayout.board.right - 3 * cell,
+    y1: sprintLayout.header.bottom,
+  })).toBeGreaterThan(50);
+  const activeAboveCeiling = countColoredPixels(sprintShot, {
+    x0: sprintLayout.board.left + 2 * cell,
+    y0: sprintLayout.board.top,
+    x1: sprintLayout.board.right - 2 * cell,
+    y1: sprintLayout.ceilingY - 1,
+  });
+  expect(activeAboveCeiling).toBeGreaterThan(200);
+  // Empty top-left sky corner above the ceiling must not draw grid lines or border chrome.
+  const skyCorner = countColoredPixels(sprintShot, {
+    x0: sprintLayout.board.left,
+    y0: sprintLayout.board.top,
+    x1: sprintLayout.board.left + 2 * cell,
+    y1: sprintLayout.ceilingY - 2,
+  });
+  expect(skyCorner).toBe(0);
+
+  // Stack locked blocks on the far left columns until they protrude above the ceiling in Zen,
+  // stopping as soon as blocks cross row 20 (before a full lock-out reset).
+  await startSolo(page, "Zen");
+  const zenLayout = await measureClutchLayout(page);
+  const zenCell = zenLayout.board.width / 10;
+  let lockedAboveCeiling = 0;
+  for (let i = 0; i < 15 && lockedAboveCeiling <= 200; i++) {
+    for (let m = 0; m < 5; m++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Space");
+    const zenShot = PNG.sync.read(await page.screenshot({ scale: "css", animations: "disabled" }));
+    lockedAboveCeiling = countColoredPixels(zenShot, {
+      x0: zenLayout.board.left,
+      y0: zenLayout.board.top,
+      x1: zenLayout.board.left + 2 * zenCell,
+      y1: zenLayout.ceilingY - 1,
+    });
+  }
+  expect(lockedAboveCeiling).toBeGreaterThan(200);
+});
+
+test("mobile portrait aligns Hold, Next, and meter with visible ceiling without clipping or touch overlap", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem("42tris.showFinesse", "true"));
+    await startSolo(page, "Sprint 40L");
+
+    for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+      await page.setViewportSize(viewport);
+      const layout = await measureClutchLayout(page);
+      const hud = await measureSoloHud(page, false);
+
+      expect(Math.abs(layout.frame.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+      expect(Math.abs(layout.frame.bottom - layout.board.bottom)).toBeLessThanOrEqual(1);
+      expect(Math.abs(layout.holdPanel.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+      expect(Math.abs(layout.nextPanel.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+      expect(Math.abs(layout.meter.top - layout.ceilingY)).toBeLessThanOrEqual(1);
+      expect(Math.abs(layout.meter.bottom - layout.board.bottom)).toBeLessThanOrEqual(1);
+      expect(layout.board.top).toBeGreaterThanOrEqual(layout.header.bottom - 0.5);
+      expect(layout.scrollOverflow).toBe(false);
+
+      expect(hud.b2b.top).toBeGreaterThanOrEqual(hud.holdCanvas.bottom - 0.5);
+      expect(hud.combo.top).toBeGreaterThanOrEqual(hud.nextCanvas.bottom - 0.5);
+      expectNoOverlap(hud.combo, hud.finesse);
+      expect(layout.touch).not.toBeNull();
+      expectNoOverlap(hud.lines, layout.touch!);
+      expectNoOverlap(hud.finesse, layout.touch!);
+      expectNoOverlap(layout.board, layout.touch!);
+
+      // Verify spawning piece above the ceiling renders visibly on mobile too.
+      const shot = PNG.sync.read(await page.screenshot({ scale: "css", animations: "disabled" }));
+      const cell = layout.board.width / 10;
+      const aboveCeiling = countColoredPixels(shot, {
+        x0: layout.board.left + 2 * cell,
+        y0: layout.board.top,
+        x1: layout.board.right - 2 * cell,
+        y1: layout.ceilingY - 1,
+      });
+      expect(aboveCeiling).toBeGreaterThan(50);
+    }
+  } finally {
+    await context.close();
+  }
 });

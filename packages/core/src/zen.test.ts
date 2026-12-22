@@ -105,7 +105,7 @@ test("undo a Surge release restores its charge and allows a different continuati
 
 test("undo recovers a topped-out board", () => {
   const g = new Game(108);
-  g.board.fill(Piece.J, 19 * COLS + 3, 19 * COLS + 7);
+  g.board.fill(Piece.J, (SPAWN_Y + 1) * COLS + 3, (SPAWN_Y + 1) * COLS + 7);
   g.y = 30;
   g.setZen(true);
   const before = state(g);

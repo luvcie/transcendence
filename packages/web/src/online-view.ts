@@ -317,8 +317,8 @@ export function mountOnline(root: HTMLElement, options: {
     const cp = session.checkpoint;
     const phaseLabels = {
       waiting: "Ready up to start", preparing: "Preparing all boards…", countdown: "Starting in",
-      playing: room.options.mode === "practice" ? "Practice · no scoring" : `Round ${session.checkpoint?.state?.round ?? 1} · first to ${room.options.firstTo}`,
-      paused: "Match paused · waiting for reconnection", roundResult: "Next round in", setResult: "Ready up for a rematch",
+      playing: room.options.mode === "practice" ? "Practice, no scoring" : `Round ${session.checkpoint?.state?.round ?? 1}, first to ${room.options.firstTo}`,
+      paused: "Match paused, waiting for reconnection", roundResult: "Next round in", setResult: "Ready up for a rematch",
     };
     let phase = phaseLabels[room.phase];
     const roundTime = room.phase === "playing" && room.options.mode === "competitive" && cp?.room.phase === "playing" && cp.state
@@ -328,13 +328,13 @@ export function mountOnline(root: HTMLElement, options: {
     if ((room.phase === "countdown" || room.phase === "roundResult") && seconds !== null) phase += ` ${seconds}…`;
     text("[data-next-round]", room.phase === "roundResult" ? phase : "");
     const missing = room.players.filter(p => !p.connected && p.deadline !== null);
-    if (missing.length) phase += ` · Waiting for ${missing.map(p => `${p.name}: ${Math.max(0, Math.ceil((p.deadline! - session.serverNow()) / 1000))}s`).join(", ")}`;
-    if (!session.connected) phase += " · Connection lost; boards frozen";
+    if (missing.length) phase += `, Waiting for ${missing.map(p => `${p.name}: ${Math.max(0, Math.ceil((p.deadline! - session.serverNow()) / 1000))}s`).join(", ")}`;
+    if (!session.connected) phase += ", Connection lost; boards frozen";
     text("[data-phase]", phase);
     text("[data-detail-status]", [`Room ${room.code}`, phase, session.notice,
       element("[data-status]").hidden ? "" : session.status,
-      element("[data-notification]").hidden ? "" : "Invite copied"].filter(Boolean).join(" · "));
-    text("[data-settings]", `${room.options.width} wide · ${room.options.mode} · ${room.options.mode === "practice" ? "No scoring" : `First to ${room.options.firstTo}`} · ${room.players.length}/${room.options.maxPlayers} players · Attacks ${room.options.attacksEnabled ? "on" : "off"}`);
+      element("[data-notification]").hidden ? "" : "Invite copied"].filter(Boolean).join(", "));
+    text("[data-settings]", `${room.options.width} wide, ${room.options.mode}, ${room.options.mode === "practice" ? "No scoring" : `First to ${room.options.firstTo}`}, ${room.players.length}/${room.options.maxPlayers} players, Attacks ${room.options.attacksEnabled ? "on" : "off"}`);
     text("[data-player-count]", `${room.players.length}/${room.options.maxPlayers}`);
     text("[data-waiting-hint]", room.players.length < 2 ? "Invite at least one more player, then ready up."
       : room.players.every(p => p.connected && p.ready) ? "Everyone is ready. Preparing the match…" : "The match starts when every connected player is ready.");
@@ -345,7 +345,7 @@ export function mountOnline(root: HTMLElement, options: {
         const li = document.createElement("li");
         const name = document.createElement("span");
         name.className = "player-name";
-        name.textContent = `${p.name}${p.playerId === session.playerId ? " (you)" : ""}${p.playerId === room.ownerId ? " · host" : ""}`;
+        name.textContent = `${p.name}${p.playerId === session.playerId ? " (you)" : ""}${p.playerId === room.ownerId ? ", host" : ""}`;
         const status = document.createElement("span");
         status.className = "player-state";
         status.textContent = !p.connected ? "Disconnected" : p.withdrawn ? "Withdrawn" : p.ready ? "Ready" : "Not ready";
@@ -411,19 +411,19 @@ export function mountOnline(root: HTMLElement, options: {
     const result = [...cp.events].reverse().find(({ event }) => event.round === state.round && (event.type === "setEnd" || event.type === "roundEnd"))?.event;
     const resultText = ["roundResult", "setResult"].includes(room.phase)
       ? result && (result.type === "setEnd" || result.type === "roundEnd")
-        ? `${result.type === "setEnd" ? "Set" : "Round"}: ${result.winner ? `${playerName(result.winner)} wins` : result.reason === "aborted" ? "aborted; no winner" : "draw"} · ${result.reason === "firstTo" ? `first to ${room.options.firstTo}` : result.reason === "survivor" ? "last player standing" : result.reason}`
+        ? `${result.type === "setEnd" ? "Set" : "Round"}: ${result.winner ? `${playerName(result.winner)} wins` : result.reason === "aborted" ? "aborted; no winner" : "draw"}, ${result.reason === "firstTo" ? `first to ${room.options.firstTo}` : result.reason === "survivor" ? "last player standing" : result.reason}`
         : `${room.phase === "setResult" ? "Set" : "Round"} finished.` : "";
     const durations = room.phase === "roundResult" ? cp.roundDurations.filter(round => round.round === state.round)
       : room.phase === "setResult" ? cp.roundDurations : [];
-    const times = durations.map(round => `Round ${round.round}: ${formatTime(round.durationMs)}`).join(" · ");
-    text("[data-result]", times ? `${resultText} · ${times}` : resultText);
+    const times = durations.map(round => `Round ${round.round}: ${formatTime(round.durationMs)}`).join(", ");
+    text("[data-result]", times ? `${resultText}, ${times}` : resultText);
     text("[data-phone-result]", resultText);
     text("[data-round-times]", times);
     const scores = state.roster.map((id, i) => {
       const finesse = state.players[i].game.lastResult?.finesse ?? INITIAL_FINESSE;
       const pieces = state.players[i].game.lastResult?.stats.pieces ?? 0;
       const accuracy = finesseAccuracy(finesse);
-      return `${playerName(id)}${id === session.playerId ? " (you)" : ""}: ${state.scores[i]} · Finesse ${accuracy === null ? "—" : `${accuracy.toFixed(1)}%`} · ${finesse.faults} ${finesse.faults === 1 ? "fault" : "faults"} · ${pieces} ${pieces === 1 ? "piece" : "pieces"} placed${room.players.find(p => p.playerId === id)?.ready ? " · Ready" : ""}`;
+      return `${playerName(id)}${id === session.playerId ? " (you)" : ""}: ${state.scores[i]}, Finesse ${accuracy === null ? "-" : `${accuracy.toFixed(1)}%`}, ${finesse.faults} ${finesse.faults === 1 ? "fault" : "faults"}, ${pieces} ${pieces === 1 ? "piece" : "pieces"} placed${room.players.find(p => p.playerId === id)?.ready ? ", Ready" : ""}`;
     });
     const scoreKey = JSON.stringify(scores);
     if (element("[data-scores]").getAttribute("data-score-key") !== scoreKey) {
@@ -449,9 +449,9 @@ export function mountOnline(root: HTMLElement, options: {
       const p = state.players[index];
       const player = room.players.find(p => p.playerId === id);
       const name = player?.name ?? id, connected = player?.connected;
-      const label = `${name} · ${state.scores[index]} points${p.eliminated ? " · eliminated" : ""}${p.withdrawn ? " · withdrawn" : ""}${connected ? "" : " · disconnected"}`;
+      const label = `${name}, ${state.scores[index]} points${p.eliminated ? ", eliminated" : ""}${p.withdrawn ? ", withdrawn" : ""}${connected ? "" : ", disconnected"}`;
       if (board.label.title !== label) {
-        const status = `${p.withdrawn ? " · left" : p.eliminated ? " · out" : ""}${connected ? "" : " · offline"}`;
+        const status = `${p.withdrawn ? ", left" : p.eliminated ? ", out" : ""}${connected ? "" : ", offline"}`;
         board.label.title = label;
         if (state.roster.length === 2) board.label.textContent = label;
         else {

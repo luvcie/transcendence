@@ -51,6 +51,28 @@ describe("tetris board", () => {
     expect(b!.lines).toBe(a.lines);
   });
 
+  test("a clutch spawn and subsequent hold stay in sync across the wire", () => {
+    const runner = TetrisRunner.create(77, 0);
+    const g = runner.game;
+    Object.assign(g, { piece: Piece.O, x: 8, y: 38, held: Piece.O });
+    g.previews[0] = Piece.O;
+    g.board.fill(Piece.L, 390, 398);
+    g.board[SPAWN_Y * 10 + 4] = Piece.Z;
+    runner.step(1, TetrisKey.Drop);
+    expect(g.topOut).toBe(false);
+    expect(g.y).toBe(SPAWN_Y - 1);
+    expect(g.clutchCount).toBe(1);
+
+    const sync = decodeTetris(encodeTetris(runner.sync()));
+    const copy = TetrisRunner.fromSync(sync);
+    for (const board of [runner, copy]) board.step(2, TetrisKey.Hold);
+    expect(copy.sync()).toEqual(runner.sync());
+    expect(copy.topOut).toBe(false);
+    expect(copy.game.y).toBe(SPAWN_Y - 1);
+    expect(copy.game.clutchCount).toBe(1);
+    expect(() => TetrisRunner.fromSync({ ...sync, state: { ...sync.state, version: 5 as typeof sync.state.version } })).toThrow();
+  });
+
   test("pieces fall on their own, 1.5 rows per second", () => {
     const t = TetrisRunner.create(5, 0);
     for (let seq = 1; seq <= 60 * 4; seq++) t.step(seq, 0);

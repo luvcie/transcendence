@@ -46,8 +46,8 @@ for (let p = 1; p <= 7; p++) {
   MINOS[p] = rots;
 }
 
-// guideline spawn: just above the visible rows, may get tuned later
-export const SPAWN_Y = 18;
+// Leave row 19 free between the spawn and the visible playfield.
+export const SPAWN_Y = 17;
 
 export function spawnX(piece: PieceId, width = 10): number {
   return Math.floor((width - 10) / 2) + (piece === Piece.O ? 4 : 3);

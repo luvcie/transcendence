@@ -37,6 +37,7 @@ export function tetrioSoundPack(name: string, source: string, sounds: Iterable<s
     harddrop: clip("harddrop"), lock: clip("harddrop"), land: clip("floor"),
     ready: clip("rsg"), go: clip("go", "rsg_go"), died: clip("topout", "gameover"),
     success: clip("finish", "victory"), garbage: clip("garbagerise", "garbage_in_small"), fault: clip("finessefault"),
+    clutch: clip("clutch"),
     scoring: {
       SOFT_DROP: clip("softdrop"), CLEAR1: clip("clearline"), CLEAR2: clip("clearline"), CLEAR3: clip("clearline"),
       CLEAR4: clip("clearquad"), TSPIN: clip("spin"), TSPIN_MINI: clip("spin"),

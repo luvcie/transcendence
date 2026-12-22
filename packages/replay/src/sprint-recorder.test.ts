@@ -5,6 +5,7 @@ import {
   Input,
   MINOS,
   ROWS,
+  SPAWN_Y,
   canPlace,
   clearRows,
   place,
@@ -37,8 +38,8 @@ function candidates(game: Game): Candidate[] {
     if (shapes.has(shape)) continue;
     shapes.add(shape);
     for (let x = -3; x < width; x++) {
-      if (!canPlace(game.board, game.piece, rot, x, 18)) continue;
-      let y = 18;
+      if (!canPlace(game.board, game.piece, rot, x, SPAWN_Y)) continue;
+      let y = SPAWN_Y;
       while (canPlace(game.board, game.piece, rot, x, y + 1)) y++;
       const board = game.board.slice();
       place(board, game.piece, rot, x, y);

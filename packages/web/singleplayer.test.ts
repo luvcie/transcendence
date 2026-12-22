@@ -195,8 +195,8 @@ test("Sprint ignores pause requests and completes at the original winning lock t
 });
 
 test("finesse summary keeps the evaluated count for accuracy without displaying it", () => {
-  expect(finesseSummary({ faults: 0, evaluated: 10, points: 50 })).toBe("100.0% · 0 faults");
-  expect(finesseSummary({ faults: 2, evaluated: 10, points: 40 })).toBe("80.0% · 2 faults");
+  expect(finesseSummary({ faults: 0, evaluated: 10, points: 50 })).toBe("100.0% (0 faults)");
+  expect(finesseSummary({ faults: 2, evaluated: 10, points: 40 })).toBe("80.0% (2 faults)");
 });
 
 test("top-out is a terminal failure; a fresh retry resets timer, board, stats and result", () => {
@@ -227,8 +227,14 @@ test("time formatting retains milliseconds across minute boundaries", () => {
 
 test("the winning clear takes precedence over collision on the following spawn", () => {
   const run = almostFinished();
-  well(run.game);
-  run.game.board.fill(Piece.L, 14 * 10 + 1, 15 * 10);
+  well(run.game, 3);
+  run.apply(Input.HardDrop, 9.5);
+  expect(run.game.stats.lines).toBe(39);
+  well(run.game, 1);
+  // Leave col 0 empty so rows 0..17 do not clear; after clearing 1 line, rows 1..18 remain blocked so even Clutch Clear cannot place a 2-tall piece.
+  run.game.board.fill(Piece.L, 0, 18 * 10);
+  for (let y = 0; y < 18; y++) run.game.board[y * 10] = 0;
+  run.game.previews[0] = Piece.O;
   run.apply(Input.HardDrop, 10);
   expect(run.game.topOut).toBe(true);
   expect(run.result?.outcome).toBe("complete");
