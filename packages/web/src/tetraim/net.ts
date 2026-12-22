@@ -1,4 +1,5 @@
 import { Client, type Room } from "@colyseus/sdk";
+import type { Handling } from "@42tris/core";
 import {
   decodeHit, decodeKill, decodePhase, decodeRoster, decodeShot, decodeSnapshot, decodeTetris, decodeDrops, decodeUpgrade, decodeWelcome,
   encodeInput, Msg, type HitMsg, type InputCmd, type KillMsg, type PhaseMsg, type RosterEntry, type ShotMsg, type Snapshot,
@@ -38,9 +39,9 @@ export class ArenaConnection {
 
   private constructor(private readonly room: Room) {}
 
-  static async open(endpoint: string, mode: JoinMode, name: string, events: ArenaEvents): Promise<ArenaConnection> {
+  static async open(endpoint: string, mode: JoinMode, name: string, events: ArenaEvents, handling?: Handling): Promise<ArenaConnection> {
     const client = new Client(endpoint);
-    const options = { name };
+    const options = { name, handling };
     const room = mode.kind === "quick" ? await client.joinOrCreate("tetraim", options)
       : mode.kind === "create" ? await client.create("tetraim", { ...options, private: true })
       : await client.joinById(mode.code.trim().toUpperCase(), options);

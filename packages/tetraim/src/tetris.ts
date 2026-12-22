@@ -1,4 +1,4 @@
-import { Game, Input, type GameState, type PieceId } from "@42tris/core";
+import { DEFAULT_HANDLING, Game, HANDLING_MAX, Input, type GameState, type Handling, type PieceId } from "@42tris/core";
 import { TICK_MS } from "./constants";
 import { Gun, GUN_FOR_PIECE } from "./weapons";
 
@@ -47,6 +47,21 @@ export interface TetrisSync {
  * n × TICK_MS. So the server and the client's prediction, applying the same
  * inputs, produce exactly the same board.
  */
+/**
+ * A player's handling (DAS, ARR, soft-drop DAS and ARR, in frames) from the
+ * site's settings, as sent when joining. Anything missing or out of range
+ * falls back to the engine's default for that value.
+ */
+export function cleanHandling(value: unknown): Handling {
+  const out = { ...DEFAULT_HANDLING };
+  if (!value || typeof value !== "object") return out;
+  for (const key of Object.keys(DEFAULT_HANDLING) as (keyof Handling)[]) {
+    const n = (value as Record<string, unknown>)[key];
+    if (typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= HANDLING_MAX[key]) out[key] = n;
+  }
+  return out;
+}
+
 export class TetrisRunner {
   private readonly result: TetrisStep = { locked: false, upgrade: -1, piece: 0 };
 
@@ -54,9 +69,9 @@ export class TetrisRunner {
     readonly game: Game, public held: number, public lines: number, public progress: number, public seq: number,
   ) {}
 
-  /** A new board whose clock starts after input `seq`. */
-  static create(seed: number, seq: number): TetrisRunner {
-    const game = new Game(seed >>> 0, TETRIS_GRAVITY_MS, TETRIS_PREVIEWS);
+  /** A new board whose clock starts after input `seq`, with the player's handling. */
+  static create(seed: number, seq: number, handling: Handling = DEFAULT_HANDLING): TetrisRunner {
+    const game = new Game(seed >>> 0, TETRIS_GRAVITY_MS, TETRIS_PREVIEWS, cleanHandling(handling));
     game.tick(seq * TICK_MS);
     return new TetrisRunner(game, 0, 0, 0, seq);
   }

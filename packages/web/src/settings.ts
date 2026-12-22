@@ -1,10 +1,11 @@
-import { DEFAULT_HANDLING, FRAME_MS, HANDLING_MAX, validateHandling, type Handling } from "@42tris/core";
+import { DEFAULT_HANDLING, FRAME_MS, HANDLING_MAX, type Handling } from "@42tris/core";
 import { setupSettingsSearch } from "./settings-search";
 import { loadSurgeIcon, SURGE_ICON_HEIGHT, SURGE_ICON_WIDTH } from "./surge-icon";
 import { pngSize } from "./tetrio-skins";
 import { updatePreferences, withPreferenceLock } from "./preference-storage";
+import { HANDLING_STORAGE_KEY, parseHandling } from "./handling-storage";
 
-const storageKey = "42tris.handling";
+const storageKey = HANDLING_STORAGE_KEY;
 
 function loadDisplaySetting(key: string, note: HTMLElement) {
   try {
@@ -145,13 +146,6 @@ export function setupTouchDisplaySettings(coarsePointer: MediaQueryList): void {
     input.value = "";
     filter();
   });
-}
-
-function parseHandling(saved: string | null): Handling {
-  if (!saved) return { ...DEFAULT_HANDLING };
-  const value = JSON.parse(saved);
-  validateHandling(value);
-  return value;
 }
 
 export function loadHandling(): Handling {

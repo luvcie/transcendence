@@ -7,7 +7,7 @@ import {
   MAX_REWIND_TICKS, Msg, TERRAIN_CUBE, TetrisKey, TetrisRunner, VIEW_TICK_SCALE, WEAPONS, type Rapier,
 } from "../src";
 import { Match, startTetraimServer, type MatchPlayer } from "../src/server";
-import { Piece } from "@42tris/core";
+import { DEFAULT_HANDLING, Piece } from "@42tris/core";
 import { brimmingBoard, riggedBoard } from "./boards";
 
 let rapier: Rapier;
@@ -365,5 +365,31 @@ describe("colyseus server", () => {
     await Bun.sleep(100);
     expect(b.got.phases.at(-1)).toBe("waiting");
     await b.room.leave();
+  });
+});
+
+describe("tetris handling", () => {
+  test("each player's board uses the handling they joined with, and the sync carries it", () => {
+    const physics = new ArenaPhysics(rapier);
+    const match = new Match(physics, "TEST01", () => 0.5, 0);
+    const a = peer(), b = peer();
+    const fast = { das: 0, arr: 0, sddas: 0, sdarr: 0 };
+    match.join("a", a, "Alice", fast);
+    // Out of range and junk values fall back to the defaults.
+    match.join("b", b, "Bob", { das: 99, arr: "x" });
+    for (let i = 0; i < COUNTDOWN_TICKS; i++) match.step();
+    const alice = match.players.get("a")!, bob = match.players.get("b")!;
+    expect(alice.tetris!.game.saveState().config.handling).toEqual(fast);
+    expect(bob.tetris!.game.saveState().config.handling).toEqual(DEFAULT_HANDLING);
+    expect(decodeTetris(a.of(Msg.Tetris).at(-1)!.bytes).state.config.handling).toEqual(fast);
+
+    // With DAS and ARR at 0, one held tick slides Alice's piece to the wall; Bob's moves one column.
+    const startX = alice.tetris!.game.x;
+    for (const [key, p] of [["a", alice], ["b", bob]] as const) {
+      match.queueInput(key, makeInput(next(p), 0, p.yaw, 0, TetrisKey.Left));
+    }
+    match.step();
+    expect(alice.tetris!.game.x).toBeLessThan(startX - 1);
+    expect(bob.tetris!.game.x).toBe(startX - 1);
   });
 });
