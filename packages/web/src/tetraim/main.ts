@@ -115,7 +115,8 @@ function siteSkins(): Promise<SkinState | undefined> {
     const skins = new SkinState(() => localStorage);
     void skins.select(skins.preferences.active, false);
     return skins;
-  }, error => {
+  }).catch(error => {
+    // A failed import or a throw while setting up skins: Classic colours this time.
     console.error(error);
     skinState = undefined;
     return undefined;
