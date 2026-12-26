@@ -1191,7 +1191,6 @@
         main[data-view=solo]:not(.match-active) #sprint-result { pointer-events: auto; }
         /* multiplayer: slim status line, boards fill the rest */
         main:not([data-view=solo]):not([data-view=lobby]):not([data-view=waiting]) .room-bar { min-height: 32px; padding: 2px 0; }
-        .room-bar[data-live] .actions { display: none; }
         @media (max-width: 1023px) {
           main.match-active .room-identity { flex-basis: 18em; }
         }
@@ -1201,6 +1200,8 @@
           main:not([data-view=solo]):not([data-view=lobby]):not([data-view=waiting]) {
             & .room-bar { justify-content: flex-end; }
             & .room-bar[data-live] { min-height: 0; padding: 0; border: 0; }
+            & .room-bar[data-live] .actions { display: none; }
+            /* Anchor to #online so a connection notice above the bar can't move the round info. */
             & .room-identity {
               position: absolute; bottom: 100%; left: 50%; translate: -50%; height: 64px;
               width: max-content; max-width: min(360px, 100% - 780px);

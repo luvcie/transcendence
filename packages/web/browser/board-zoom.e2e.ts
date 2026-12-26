@@ -71,6 +71,7 @@ test("small boards leave room for the first move prompt and below-board label", 
 // The normal browser suite only serves the frontend. Give these two guests a
 // separate in-memory room on a free port, using the same production build.
 test("a live duel fits two equal boards beside the music case", async ({ page, browser }) => {
+  test.setTimeout(60_000);
   const guest = await browser.newPage();
   const server = spawn("bun", ["-e", `
     import { createApp } from "../server/src/app";
@@ -95,6 +96,27 @@ test("a live duel fits two equal boards beside the music case", async ({ page, b
     await page.bringToFront();
     await expect(page.locator("main[data-view=playing]")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#now-playing")).toBeVisible();
+    await page.setViewportSize({ width: 1023, height: 720 });
+    await expect(page.locator(".room-bar [data-leave]")).toBeVisible();
+    await page.locator(".room-bar [data-details]").click();
+    await expect(page.locator("[data-room-dialog]")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await expect(page.locator(".room-bar .actions")).toBeHidden();
+    // A connection notice above the room bar must leave the round info in the header.
+    const [header, round] = await page.evaluate(() => {
+      const status = document.querySelector<HTMLElement>("#online [data-status]")!;
+      const hidden = status.hidden;
+      status.hidden = false;
+      const boxes = [".app-header", ".room-identity"].map(s => document.querySelector(s)!.getBoundingClientRect().toJSON());
+      status.hidden = hidden;
+      return boxes;
+    });
+    expect(round.height).toBeGreaterThan(0);
+    expect(round.top).toBeGreaterThanOrEqual(header.top);
+    expect(round.bottom).toBeLessThanOrEqual(header.bottom);
+
     await page.locator("[data-skin]").evaluate(el => el.textContent = "Very long skin name ".repeat(10));
     for (const viewport of sizes) {
       await page.setViewportSize(viewport);
@@ -121,8 +143,16 @@ test("a live duel fits two equal boards beside the music case", async ({ page, b
     await page.locator("#nav-settings-button").click();
     await page.getByLabel("Board zoom in percent").fill("100");
     await page.keyboard.press("Escape");
-    for (let i = 0; i < 20; i++) await page.keyboard.press("Space");
-    await page.getByRole("button", { name: "Watch replay" }).click();
+    const playing = page.locator("main[data-view=playing]");
+    for (let i = 0; i < 30 && await playing.isVisible(); i++) {
+      await page.keyboard.press("Space", { delay: 50 });
+    }
+    // The results can appear before the server finishes verifying the replay.
+    await expect.poll(async () => {
+      const response = page.waitForResponse("**/api/rooms/*/replay");
+      await page.getByRole("button", { name: "Watch replay" }).click();
+      return (await response).status();
+    }, { timeout: 10_000 }).not.toBe(202);
     const replayBoards = page.locator(".match-replay-grid .board-frame");
     await expect(replayBoards).toHaveCount(2);
     const wide = (await replayBoards.first().boundingBox())!;
