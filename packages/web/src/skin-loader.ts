@@ -83,6 +83,10 @@ export function createSkinLoader(makeImage = () => new Image(), timeoutMs = 10_0
         const local = URL.createObjectURL(new Blob([bytes], { type }));
         try {
           const image = await loadImage(local + new URL(url).hash);
+          // Keep nine-column sheets as-is, even when they happen to be square.
+          if (image.naturalWidth === image.naturalHeight && image.naturalWidth % 9 !== 0) {
+            return { image: convertTetrioSkin(image, makeCanvas), connected: true, ghost: false };
+          }
           sheetTile(image.naturalWidth, image.naturalHeight, def);
           return { image, ghost: true };
         } finally { URL.revokeObjectURL(local); }

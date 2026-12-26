@@ -1,0 +1,49 @@
+#gameplay-loadout { display: none; }
+@media (pointer: fine) and (min-width: 701px) {
+  html[data-show-loadout] main:is([data-view=solo], [data-view=playing]):not([data-replay]) #gameplay-loadout {
+    display: flex;
+    justify-content: center;
+    gap: 2em;
+    min-width: 0;
+    margin: 12px 0 0;
+    & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    color: #aaa;
+    font-size: 11px;
+    text-shadow: 0 1px 3px #000;
+    pointer-events: none;
+  }
+  html[data-show-loadout][data-loadout-position=left] main:is([data-view=solo], [data-view=playing]):not([data-replay]) #gameplay-loadout {
+    position: absolute;
+    left: 0;
+    bottom: 4px;
+    width: clamp(0px, calc((100cqw - (var(--board) * (1 + var(--board-ratio)) + 24px)) / 2 - 12px), 280px);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    margin: 0;
+    text-align: left;
+    & > span { max-width: 100%; }
+  }
+  html[data-show-loadout][data-loadout-position=left] #game-view:has(#gameplay-loadout) > #now-playing[data-position=bottom-left] { bottom: 60px; }
+  /* under the settings button, solo #game-view starts under the 96px header */
+  html[data-show-loadout][data-loadout-position=right] main:is([data-view=solo], [data-view=playing]):not([data-replay]) #gameplay-loadout {
+    position: absolute;
+    right: 0;
+    top: 104px;
+    width: clamp(0px, calc((100cqw - (var(--board) * (1 + var(--board-ratio)) + 24px)) / 2 - 12px), 280px);
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+    margin: 0;
+    text-align: right;
+    & > span { max-width: 100%; }
+  }
+  /* multiplayer: the empty band above the opponent's next queue */
+  html[data-show-loadout][data-loadout-position=right] main.match-active:not([data-replay]) #gameplay-loadout { top: 4px; width: min(280px, 30cqw); }
+  html[data-show-loadout][data-loadout-position=right] #game-view:has(> #now-playing[data-position=top-right]:not([hidden])) {
+    & #gameplay-loadout { top: auto; bottom: 4px; }
+    &:has(> #volume-overlay:not([hidden])) #gameplay-loadout { visibility: hidden; }
+  }
+  html[data-loadout-position=bottom] main[data-view=solo] #zen-status:not([hidden]) ~ #gameplay-loadout { margin-top: 4px; }
+  html[data-show-loadout] #game-view:has(#sprint-result:not([hidden])) #gameplay-loadout { display: none; }
+}

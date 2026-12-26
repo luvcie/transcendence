@@ -169,6 +169,25 @@ describe("TETR.IO+ skins", () => {
     expect(skinDefForId("tp511e98cdcc535d63")!.category).toBe("Standard");
     expect(new Set(BUILTIN_SKINS.map(def => def.id)).size).toBe(BUILTIN_SKINS.length);
   });
+  test("loads direct square atlases as connected skins while preserving square nine-column sheets", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(async () => new Response("png"));
+    const sizes = [1024, 576, 4096], output = canvas();
+    const load = createSkinLoader(() => {
+      const img = image(sizes.shift());
+      queueMicrotask(() => img.onload!(new Event("load")));
+      return img;
+    }, 1000, () => output.element);
+    try {
+      const atlas = customSkin("https://example.com/atlas.png", 0);
+      const skin = await load(atlas);
+      expect(skin).toMatchObject({ connected: true, ghost: false, tile: 46 });
+      expect(output.draws[14 * 8].slice(1)).toEqual([97, 145, 46, 46, 92, 644, 46, 46]);
+      expect((await load(atlas))!.image).toBe(output.element);
+      expect(output.draws).toHaveLength(192);
+      expect(await load(customSkin("https://example.com/sheet.png", 1))).toMatchObject({ ghost: true, tile: 64 });
+      await expect(load(customSkin("https://example.com/oversize.png", 2))).rejects.toThrow("dimensions");
+    } finally { fetch.mockRestore(); }
+  });
   test("deduplicates export downloads and caches the converted sheet used by the renderer", async () => {
     const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ skin: png() })));
     const created = deferred<HTMLImageElement>(), output = canvas();

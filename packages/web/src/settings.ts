@@ -225,3 +225,21 @@ export function setupHandling(handling: Handling, onChange: (value: Handling) =>
     appliedTimer = setTimeout(() => finesseButton.classList.remove("applied"), 1200);
   });
 }
+
+export function setupGameplayLoadoutSettings(): void {
+  const position = document.querySelector<HTMLSelectElement>("#loadout-position")!;
+  const note = document.querySelector<HTMLElement>("#display-note")!;
+  const key = "42tris.loadoutPosition";
+  const saved = loadDisplaySetting(key, note);
+  position.value = saved === "bottom" || saved === "left" ? saved : "right";
+  document.documentElement.dataset.loadoutPosition = position.value;
+  position.addEventListener("change", () => {
+    document.documentElement.dataset.loadoutPosition = position.value;
+    saveDisplaySetting(key, position.value, note);
+  });
+  const show = (enabled: boolean) => {
+    document.documentElement.toggleAttribute("data-show-loadout", enabled);
+    position.disabled = !enabled;
+  };
+  show(setupDisplayToggle("#show-loadout", "42tris.showLoadout", show));
+}

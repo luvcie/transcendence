@@ -229,7 +229,8 @@ export function setupSkins(state: SkinState, loadPreview = createSkinPreviewLoad
   };
 }
 
-export function setupSettingsTabs(cancelCapture: () => void, showSkins: (open: boolean) => void, showSounds: (open: boolean) => void) {
+export function setupSettingsTabs(cancelCapture: () => void, showSkins: (open: boolean) => void, showSounds: (open: boolean) => void,
+  showBackgrounds: (open: boolean) => void) {
   const dialog = document.querySelector<HTMLDialogElement>("#settings-dialog")!;
   const tabs = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const general = document.querySelector<HTMLElement>("#settings-general")!;
@@ -241,6 +242,7 @@ export function setupSettingsTabs(cancelCapture: () => void, showSkins: (open: b
     audio.hidden = index !== 3;
     showSkins(index === 1);
     showSounds(index === 2);
+    showBackgrounds(index === 4);
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => activate(index));

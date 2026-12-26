@@ -11,13 +11,15 @@ import {
   type PieceId,
   type InputId,
 } from "@42tris/core";
-import { loadHandling, setupDisplayToggle, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
+import { mountBackgroundSettings } from "./background-settings";
+import { loadHandling, setupDisplayToggle, setupGameplayLoadoutSettings, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
 import { ACTIONS, type Action } from "./keybinds";
 import { loadKeybinds, setupKeybinds } from "./keybind-settings";
 import { SkinState } from "./skin-state";
 import { setupSettingsTabs, setupSkins } from "./skin-settings";
 import { SoundPlayer } from "./sound-player";
 import { SoundState } from "./sound-state";
+import { mountGameplayLoadout } from "./gameplay-loadout";
 import { setupSounds } from "./sound-settings";
 import { Music } from "./music";
 import { mountNowPlaying } from "./now-playing";
@@ -130,6 +132,7 @@ const sounds = new SoundState(() => localStorage, (pack, signal, mode) => soundP
 const audioSettings = mountAudioSettings(document.querySelector<HTMLElement>("#audio-settings")!, music, sounds,
   syncMusic, enabled => soundSettings.setEnabled(enabled), nowPlaying.refresh);
 const soundSettings = setupSounds(sounds, soundPlayer, audioSettings.refreshSounds);
+const disposeGameplayLoadout = mountGameplayLoadout(document.querySelector<HTMLElement>("#gameplay-loadout")!, skins, sounds);
 const gameSounds = new GameSounds(() => sounds.preferences.enabled && sounds.preferences.active !== "silent" ? sounds.loaded?.pack : undefined,
   clips => {
     if (sounds.preferences.enabled && sounds.loaded && !document.hidden && !atHome && !settingsDialog.open && !accountDialog.open && !activePlayback()) soundPlayer.play(clips, sounds.loaded);
@@ -141,7 +144,9 @@ const replaySoundOutput: ReplaySoundOutput = {
   },
   stop: () => soundPlayer.stop(),
 };
-setupSettingsTabs(cancelKeyCapture, setupSkins(skins), soundSettings.show);
+const backgrounds = mountBackgroundSettings(document.querySelector<HTMLElement>("#settings-backgrounds")!,
+  document.querySelector<HTMLImageElement>("#gameplay-background")!);
+setupSettingsTabs(cancelKeyCapture, setupSkins(skins), soundSettings.show, backgrounds.show);
 void sounds.select(sounds.preferences.active, false);
 const unlockSounds = () => {
   if (sounds.preferences.enabled && sounds.preferences.active !== "silent") {
@@ -153,6 +158,7 @@ window.addEventListener("keydown", unlockSounds);
 let showGhost = setupDisplayToggle("#ghost-preview", "42tris.ghost", enabled => { showGhost = enabled; });
 const setShowFinesse = (enabled: boolean) => { document.documentElement.toggleAttribute("data-show-finesse", enabled); };
 setShowFinesse(setupDisplayToggle("#show-finesse", "42tris.showFinesse", setShowFinesse));
+setupGameplayLoadoutSettings();
 setFastSkins(setupDisplayToggle("#fast-skins", "42tris.fastSkins", setFastSkins));
 void setupSurgeIcon();
 setupTouchDisplaySettings(coarsePointer);
@@ -1029,6 +1035,8 @@ let frameId = requestAnimationFrame(frame);
 window.addEventListener("pagehide", e => {
   holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop();
   if (!e.persisted) {
+    backgrounds.dispose();
+    disposeGameplayLoadout();
     showView.disposeHome(); audioSettings.dispose(); nowPlaying.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
     accountForm.dispose(); disposeAccountMenu();
     inputMount(); replayControls.dispose(); stopPlayback();
