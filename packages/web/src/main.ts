@@ -272,6 +272,8 @@ async function resume() {
       await preparing;
       if (solo !== game || request !== modeRequest || document.hidden || !document.hasFocus()) return;
     }
+  } else if (online) {
+    void music.prepare("marathon");
   }
   // The header button that opened the dialog being closed gets the focus back when there is no game to return to.
   const opener = settingsDialog.open ? navSettingsButton : accountDialog.open ? guestSummary : null;
