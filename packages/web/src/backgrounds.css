@@ -1,0 +1,62 @@
+#gameplay-background { display: none; }
+main:is(:has(> #game-view:not([hidden])), [data-replay]) > #gameplay-background[src] {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .38;
+  z-index: -1;
+  pointer-events: none;
+}
+#gameplay-background[src] ~ :is(#game-view, #match-replay-host) {
+  & :is(.playfield, .opponent) :is(.board-frame, .preview-panel canvas) { background: #111e; }
+  & :is(.game-stats, .game-feedback, .opponent-label) { text-shadow: 0 1px 3px #000; }
+  & .game-stats dt { color: var(--ui-text); }
+}
+
+#background-link {
+  min-width: 0;
+  flex: 1;
+  padding: 8px;
+  color: var(--ui-text);
+  background: #111;
+  border: 1px solid var(--ui-control-border);
+}
+#settings-backgrounds .hint { overflow-wrap: anywhere; }
+.background-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.background-choice.ui-button {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 6px 9px;
+}
+.background-choice[aria-pressed=true] {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+.background-preview { position: relative; aspect-ratio: 16 / 9; background: #111; }
+.background-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.background-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+  padding: 3px 6px;
+  font-weight: bold;
+}
+@media (pointer: coarse) {
+  #settings-backgrounds button { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  #gameplay-background[src] { display: none !important; }
+  .background-choice[aria-pressed=true] { border-color: Highlight; }
+}

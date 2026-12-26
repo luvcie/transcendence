@@ -106,6 +106,9 @@ test("the desktop music case keeps the HUD and volume bars clear while YouTube p
       if (position === "bottom-left") expect(album.bottom).toBeCloseTo(game.bottom - 20);
       else expect(album.top).toBeGreaterThanOrEqual((await page.locator(".app-header").boundingBox())!.height + game.top);
       for (const box of [board, volume]) expectNoOverlap(album, box);
+      const label = page.locator("#gameplay-loadout");
+      if (position === "top-right") await expect(label).toBeHidden();
+      else await expect(label).toBeVisible();
     }
   }
   await page.setViewportSize({ width: 800, height: 600 });
@@ -302,6 +305,7 @@ test("phone portrait keeps board-side HUD and touch controls without overlap", a
     await startSolo(page, "Sprint 40L");
     await expect(page.locator("#game-touch-controls")).toBeVisible();
     await expect(page.locator("#zen-status")).toBeHidden();
+    await expect(page.locator("#gameplay-loadout")).toBeHidden();
 
     const hud = await measureSoloHud(page);
     expect(hud.b2b.top).toBeGreaterThanOrEqual(hud.holdCanvas.bottom);
