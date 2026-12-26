@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { COLS, DEFAULT_HANDLING, Game, Input, MINOS, Piece, ROWS, SPAWN_Y, spawnX, type PieceId } from "@42tris/core";
+import { BoardShake } from "./src/board-shake";
 import { SprintRecorder, verifySprintReplayExecution } from "@42tris/replay";
 import { Singleplayer, SINGLEPLAYER_MODES, ICE_ROW_MAX_HP, formatTime, finesseSummary } from "./src/singleplayer";
 import { bindGameStats, snapshotDisplay } from "./src/game-display";
@@ -50,7 +51,8 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
       undoCount: null as number | null, setUndoCount(count: number | null) { this.undoCount = count; },
       restart: Object.assign(node("touch-restart"), { hidden: true }),
     },
-    coarsePointer: { matches: false }, phonePortrait: { matches: false },
+    coarsePointer: { matches: false }, phonePortrait: { matches: false }, reducedMotion: { matches: false },
+    boardShake: new BoardShake(), boardShakeSettings: { strength: () => 50 },
     holdExit: { cancel() {} }, volumeOverlay: { hide() {} },
     music: { prepare: mock((_mode: string) => {}), setPlaying: mock((_playing: boolean) => {}) },
     nowPlaying: { setActive: mock((_playing: boolean) => {}) },
@@ -61,8 +63,8 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
     fitCanvas, pixelRatio, drawPiecePreview() {}, drawBoard() {}, renderOnlineWaiting: () => false,
     lastFrameAt: null, frameId: 0, requestAnimationFrame: () => 1,
     replayControls: { flushSeek() {} }, guestName: { update() {} },
-    gameSounds: { observe() {} }, observeSoloSounds() {}, restartOnFinesseFault() {},
-    syncPlaybackControls() {}, onlineSoundIdentity: () => "checkpoint",
+    gameSounds: { garbageCount: 0, observe() {} }, observeSoloSounds() {}, restartOnFinesseFault() {},
+    syncPlaybackControls() {}, onlineGameIdentity: () => "checkpoint",
     ...Object.fromEntries(Object.entries(names).map(([name, id]) => [name, id.startsWith("[") ? document.querySelector(id) : node(id)])),
   };
   node("sprint-result").hidden = true;
@@ -76,10 +78,12 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
   meter.hidden = true;
   meter.setAttribute("aria-valuenow", "0");
   const styleValues = new Map<string, string>();
-  Object.assign(node("game-view"), { style: {
-    getPropertyValue: (name: string) => styleValues.get(name) ?? "",
-    setProperty(name: string, value: string) { writes++; styleValues.set(name, value); },
-  } });
+  const trackedStyle = (values = new Map<string, string>()) => ({
+    getPropertyValue: (name: string) => values.get(name) ?? "",
+    setProperty(name: string, value: string) { writes++; values.set(name, value); },
+  });
+  Object.assign(node("game-view"), { style: trackedStyle(styleValues) });
+  Object.assign(node("board"), { parentElement: { style: trackedStyle() } });
   for (const id of [...Object.values(names), "sprint-result-title", "result-time", "result-lines", "result-pieces", "result-finesse"]) {
     const element = id.startsWith("[") ? document.querySelector(id) : node(id);
     for (const key of ["textContent", "hidden", "disabled"] as const) {
@@ -95,7 +99,8 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
   const render = appFunction("render", "\nfunction toggleMenu", context);
   const syncMusic = appFunction("syncMusic", "\nfunction releaseSoloControls", context);
   const gameplayActive = appFunction("gameplayActive", "\nconst volumeOverlay", context);
-  Object.assign(context, { refreshHud: refresh, render, syncMusic, gameplayActive, musicActive: false });
+  const observeGame = appFunction("observeGame", "\nfunction observeSoloSounds", context);
+  Object.assign(context, { refreshHud: refresh, render, syncMusic, gameplayActive, observeGame, musicActive: false });
   const frame = appFunction("frame", "\nlet frameId", context);
   return { context, node, refresh, render, frame, syncMusic, styleValues, writes: () => writes };
 }

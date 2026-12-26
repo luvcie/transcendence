@@ -313,7 +313,10 @@
       @supports not (width: round(nearest, 100%, 1px)) {
         .board-frame { width: 100%; }
       }
-      .board-frame > canvas { position: absolute; left: 0; bottom: 0; }
+      .board-frame > canvas {
+        position: absolute; left: 0; bottom: 0;
+        translate: var(--board-shake, none);
+      }
       .garbage-meter { position: absolute; right: calc(100% + 3px); top: 0; bottom: 0; margin: 0; width: 7px; background: #292929; border: 1px solid #555; }
       .garbage-fill { position: absolute; bottom: 0; width: 100%; height: var(--garbage, 0%); background: #ef5350; }
       .garbage-meter[data-phase="travel"] .garbage-fill { background: #eab308; opacity: .7; }
@@ -1727,6 +1730,10 @@
           <label><input id="ghost-preview" type="checkbox" checked aria-describedby="ghost-help"> Ghost piece</label>
           <p id="ghost-help" class="hint">Show a translucent piece where a hard drop would land.</p>
         </div>
+        <div data-search="Piece effects flash trail hard drop lock line clear shake animation Jstris+ Techmino">
+          <label for="piece-effects">Piece effects</label>
+          <select id="piece-effects"><option value="jstris">Jstris+</option><option value="techmino" selected>Techmino</option><option value="off">Off</option></select>
+        </div>
         <div data-search="Show finesse accuracy faults game statistics">
           <label><input id="show-finesse" type="checkbox" aria-describedby="finesse-help"> Show finesse</label>
           <p id="finesse-help" class="hint">Show finesse accuracy and fault count during play.</p>
@@ -1747,6 +1754,7 @@
           <label><input id="fast-skins" type="checkbox" aria-describedby="fast-skins-help"> Fast skins</label>
           <p id="fast-skins-help" class="hint">Draw skins at a lower resolution for better performance on slow computers.</p>
         </div>
+        <div id="board-shake-settings" data-search="Board shake strength hard drops garbage motion line clear Jstris+"></div>
       </div>
       <p id="display-empty" class="hint" role="status" hidden>No display settings match.</p>
       <p id="display-note" class="hint" role="status">Display settings are saved on this device.</p>

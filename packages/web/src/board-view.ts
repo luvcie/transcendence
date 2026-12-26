@@ -3,6 +3,7 @@ import { canvasPixelWidth, fastSkins, fitCanvas } from "./canvas-resolution";
 import type { LoadedSkin } from "./skin-loader";
 import { connectionMask, drawIceTile, drawTile, pieceConnections, skinFrame } from "./tile-renderer";
 import { snapshotDisplay, type GameDisplay } from "./game-display";
+import { observeLock } from "./piece-effects";
 
 export interface IceBoardState {
   readonly hp: readonly number[];
@@ -10,8 +11,8 @@ export interface IceBoardState {
   readonly flash?: boolean;
 }
 
-type BoardView = Pick<GameDisplay, "board" | "piece" | "rot" | "x" | "y" | "starting" | "topOut">;
-type BoardPaint = { -readonly [K in Exclude<keyof BoardView, "board">]: BoardView[K] } & {
+type BoardView = Pick<GameDisplay, "board" | "piece" | "rot" | "x" | "y" | "starting" | "topOut"> & Partial<Pick<GameDisplay, "lastClear">>;
+type BoardPaint = { -readonly [K in Exclude<keyof BoardView, "board" | "lastClear">]: BoardView[K] } & {
   board: Uint8Array; edges: Uint8Array; cell: number; lineWidth: number;
   skin?: LoadedSkin; frame: number; ghost: boolean; fast: boolean; iceKey: string;
 };
@@ -54,6 +55,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, game: BoardView, skin?:
   const frame = skin ? skinFrame(skin) : 0;
   const iceKey = ice ? `${ice.maxHp}:${ice.flash ? 1 : 0}:${ice.hp.join(",")}` : "";
   let last = painted.get(canvas);
+  observeLock(canvas, last, game.lastClear, topRow);
   if (last && oldWidth === width * cell && oldHeight === TOTAL_ROWS * cell
     && last.cell === cell && last.lineWidth === lineWidth && last.skin === skin && last.frame === frame && last.ghost === ghost && last.fast === fastSkins
     && last.iceKey === iceKey
