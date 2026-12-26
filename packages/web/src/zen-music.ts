@@ -6,16 +6,27 @@ export const ZEN_LOOP_START = 1008000 / 44100;
 export const ZEN_LOOP_END = 4032000 / 44100;
 const MUSIC_URL = new URL("./assets/zen.mp3", import.meta.url).href;
 
-export interface MusicPreferences { enabled: boolean; volume: number }
+export interface MusicPreferences {
+  enabled: boolean;
+  volume: number;
+  showNowPlaying: boolean;
+  cdPosition: "bottom-left" | "top-right" | "top-left";
+}
+
+export function parseCdPosition(value: unknown): MusicPreferences["cdPosition"] {
+  return value === "top-right" || value === "top-left" ? value : "bottom-left";
+}
+
 export function parseMusicPreferences(raw: string | null): MusicPreferences {
   try {
     const data = raw && JSON.parse(raw);
     if (data && typeof data.enabled === "boolean" && typeof data.volume === "number"
       && Number.isFinite(data.volume) && data.volume >= 0 && data.volume <= 2) {
-      return { enabled: data.enabled, volume: data.volume };
+      return { enabled: data.enabled, volume: data.volume,
+        showNowPlaying: data.showNowPlaying !== false, cdPosition: parseCdPosition(data.cdPosition) };
     }
   } catch {}
-  return { enabled: true, volume: 0.5 };
+  return { enabled: true, volume: 0.5, showNowPlaying: true, cdPosition: "bottom-left" };
 }
 
 export class ZenMusic {

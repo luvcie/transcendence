@@ -3,7 +3,7 @@ import { createUniqueId, Show } from "solid-js";
 interface TextFieldProps {
   name: string;
   label: string;
-  type: "email" | "text" | "password";
+  type: "email" | "text" | "password" | "url";
   autocomplete: string;
   value: string;
   onChange: (value: string) => void;

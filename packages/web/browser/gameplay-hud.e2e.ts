@@ -30,6 +30,112 @@ async function startSolo(page: Page, mode: "Sprint 40L" | "Zen") {
   await expect(page.locator("#game-view")).toBeVisible();
 }
 
+test("the desktop music case keeps the HUD and volume bars clear while YouTube plays in the background", async ({ page }) => {
+  await page.addInitScript(() => {
+    class Player {
+      frame = document.createElement("iframe");
+      constructor(slot: HTMLElement, options: { width: number; height: number; events: { onReady(): void } }) {
+        this.frame.width = String(options.width);
+        this.frame.height = String(options.height);
+        slot.replaceWith(this.frame);
+        queueMicrotask(() => options.events.onReady());
+      }
+      getIframe() { return this.frame; }
+      playVideo() { this.frame.dataset.playing = "true"; }
+      pauseVideo() { this.frame.dataset.playing = "false"; }
+      setVolume() {}
+      destroy() { this.frame.remove(); }
+    }
+    Object.assign(window, { YT: { Player } });
+  });
+  await page.route("https://i.ytimg.com/**", route => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"/>',
+  }));
+  await startSolo(page, "Sprint 40L");
+  const panel = page.locator("#now-playing");
+  const host = page.locator("#youtube-player");
+  const frame = host.locator("iframe");
+  await expect(panel).toContainText("DJ Technetium");
+  await expect(panel.locator("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/aa-uF8b_9ZU/hqdefault.jpg");
+  await expect(frame).toHaveAttribute("data-playing", "true");
+  await expect(frame).toHaveAttribute("tabindex", "-1");
+  await expect(host).toHaveAttribute("aria-hidden", "true");
+  const hostStyle = await host.evaluate(el => {
+    const s = getComputedStyle(el);
+    return {
+      inert: (el as HTMLElement).inert,
+      opacity: s.opacity,
+      pointerEvents: s.pointerEvents,
+      overflow: s.overflow,
+      width: s.width,
+      height: s.height,
+    };
+  });
+  expect(hostStyle).toEqual({
+    inert: true,
+    opacity: "0",
+    pointerEvents: "none",
+    overflow: "hidden",
+    width: "1px",
+    height: "1px",
+  });
+  const viewports = [
+    { width: 1024, height: 640 }, { width: 1280, height: 640 },
+    { width: 1280, height: 720 }, { width: 1920, height: 1080 },
+  ];
+  await panel.locator("strong").evaluate(title => { title.textContent = "Long album title ".repeat(10); });
+  for (const position of ["bottom-left", "top-right", "top-left"]) {
+    if (position !== "bottom-left") {
+      await page.locator("#nav-settings-button").click();
+      await page.locator("#tab-audio").click();
+      await page.getByRole("combobox", { name: "CD case position" }).selectOption(position);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeVisible();
+    }
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await page.mouse.wheel(0, -100);
+      await expect(page.locator("#volume-overlay")).toBeVisible();
+      const [album, cover, board, volume, game] = await page.evaluate(() =>
+        ["#now-playing", "#now-playing img", ".playfield", "#volume-overlay", "#game-view"]
+          .map(selector => document.querySelector(selector)!.getBoundingClientRect().toJSON() as Box));
+      expect(cover.width).toBeGreaterThan(0);
+      expect(cover.width).toBe(cover.height);
+      if (position === "top-right") expect(album.right).toBeCloseTo(game.right);
+      else expect(album.left).toBeCloseTo(game.left);
+      if (position === "bottom-left") expect(album.bottom).toBeCloseTo(game.bottom - 20);
+      else expect(album.top).toBeGreaterThanOrEqual((await page.locator(".app-header").boundingBox())!.height + game.top);
+      for (const box of [board, volume]) expectNoOverlap(album, box);
+    }
+  }
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect(panel).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(panel).toBeVisible();
+  await page.locator("#nav-settings-button").click();
+  await expect(panel).toBeHidden();
+  await page.locator("#tab-audio").click();
+  const show = page.getByText("Show now playing", { exact: true });
+  await show.click();
+  await page.keyboard.press("Escape");
+  await expect(frame).toHaveAttribute("data-playing", "true");
+  await expect(panel).toBeHidden();
+  await page.locator("#nav-settings-button").click();
+  await page.locator("#tab-audio").click();
+  await show.click();
+  await page.getByRole("button", { name: /^Sprint \(/ }).click();
+  await page.getByRole("button", { name: "Only play Dani Fey - Zen in Sprint" }).click();
+  await expect(page.getByRole("checkbox", { name: "Dani Fey - Zen" })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("strong")).toHaveText("Dani Fey - Zen");
+  await expect(panel.locator("img")).toBeHidden();
+  await expect(frame).toHaveCount(0);
+  await page.locator("#home-button").click();
+  await expect(page.locator("#home-view")).toBeVisible();
+  await expect(panel).toBeHidden();
+});
+
 async function measureSoloHud(page: Page, populateWorstCase = true) {
   return page.evaluate(worstCase => {
     // Populate multi-line clear/finesse/charged B2B synchronously before the next rAF repaint.

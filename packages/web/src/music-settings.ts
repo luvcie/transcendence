@@ -1,7 +1,8 @@
-import type { MusicPreferences, ZenMusic } from "./zen-music";
+import type { Music } from "./music";
+import type { MusicPreferences } from "./zen-music";
 
 export function setupMusic(
-  music: ZenMusic,
+  music: Pick<Music, "preferences" | "message" | "changed" | "configure">,
   render: (snapshot: MusicPreferences & { message: string }) => void,
   sync: () => void,
 ) {

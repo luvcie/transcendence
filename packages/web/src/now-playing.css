@@ -1,0 +1,100 @@
+/* Leave the widest Zen playfield (684px) and its side readouts clear. */
+#now-playing {
+  width: min(184px, 50cqw - 356px);
+  font-size: 13px;
+  line-height: 1.4;
+}
+#now-playing[data-position=bottom-left] { bottom: 20px; left: 0; }
+#now-playing[data-position=top-right] { top: 20px; right: 0; }
+#now-playing[data-position=top-left] { top: 20px; left: 0; }
+
+/* The transparent spawn rows extend through the solo header. */
+main[data-view=solo]:not(.match-active) #now-playing:is([data-position=top-left], [data-position=top-right]) { top: 108px; }
+main[data-view=solo]:not(.match-active) #now-playing[data-position=top-right]:not([hidden]) + #volume-overlay .volume-bar {
+  max-height: clamp(4em, 100cqh - 408px - 2.5em, 45dvh);
+}
+
+/* Reserve space on the selected side only when the match needs it. */
+main.match-active #now-playing { scale: .8; transform-origin: left bottom; }
+main.match-active #now-playing[data-position=top-left] { transform-origin: left top; }
+main.match-active #now-playing[data-position=top-right] { transform-origin: right top; }
+main.match-active #game-view:has(> #now-playing:not([hidden])) .game-layout {
+  --case-space: min(164px, 40cqw - 269px);
+  --match-width: calc(100cqw - var(--case-space));
+  --board: min(300px, (var(--match-width) - 76px) / max(4, 2 + 2 * var(--board-ratio)), (100cqh - 90px) / var(--board-aspect));
+  padding-left: var(--case-space);
+}
+main.match-active #game-view:has(> #now-playing[data-position=top-right]:not([hidden])) .game-layout {
+  padding: 0 var(--case-space) 0 0;
+}
+main.match-active[data-layout=group] #game-view:has(> #now-playing:not([hidden])) .game-layout {
+  --board: min(300px, (100cqh - 90px) / var(--board-aspect), (var(--match-width) - 68px) / max(4, 3 + var(--board-ratio)));
+}
+main.match-active[data-layout=group] #game-view:has(> #now-playing:not([hidden])) [data-opponents] {
+  --small-board: min(120px, (100cqh - 190px) / (2 * var(--board-aspect)), (var(--match-width) - var(--board) * max(2, 1 + var(--board-ratio)) - 118px) / 4);
+}
+
+/* Leave room for the case and four title lines above the volume controls. */
+#now-playing[data-position=top-right]:not([hidden]) + #volume-overlay .volume-bar {
+  max-height: clamp(4em, 100cqh - 320px - 2.5em, 45dvh);
+}
+
+#now-playing strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.jewel-case {
+  position: relative;
+  padding: 4px;
+  border: 1px solid var(--ui-muted);
+  border-radius: 2px;
+  background: linear-gradient(125deg, var(--ui-text), var(--ui-control-border) 26%, var(--ui-border) 78%, var(--ui-muted));
+  box-shadow: inset 0 0 0 1px #fff5, inset 0 0 0 3px #0009, 1px 3px 0 #333, 3px 7px 10px #0008;
+}
+.jewel-case::before, .jewel-case::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+}
+/* Ribbed spine with two clear hinges, under the reflections on the lid. */
+.jewel-case::before {
+  width: 7%;
+  background:
+    linear-gradient(#fff6 1%, transparent 2% 8%, #fff8 9%, #000b 10% 90%, #fff8 91%, transparent 92% 98%, #fff6),
+    repeating-linear-gradient(90deg, #151515 0 1px, #858585 1px 2px);
+  border-right: 1px solid #fff9;
+  box-shadow: 2px 0 2px #0009;
+}
+.jewel-case::after {
+  background: linear-gradient(122deg, #fff4, #fff1 27%, transparent 27% 68%, #fff1 68% 71%, transparent 71%);
+  box-shadow: inset 1px 1px 1px #fffa, inset -1px -1px 1px #fff6;
+}
+.album-cover {
+  aspect-ratio: 1;
+  background:
+    radial-gradient(circle, var(--ui-surface) 7%, transparent 8% 52%, var(--ui-surface) 53%),
+    conic-gradient(var(--ui-muted), var(--ui-text), var(--ui-accent), var(--ui-border), var(--ui-muted));
+}
+.album-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#now-playing[data-kind=zen] .album-cover:has(img[hidden]) {
+  display: grid;
+  background:
+    repeating-linear-gradient(transparent 0 2px, #04152b33 2px 3px),
+    radial-gradient(ellipse 52% 17% at 20% 74%, #093249 99%, transparent),
+    radial-gradient(ellipse 65% 24% at 90% 76%, #205874 99%, transparent),
+    radial-gradient(circle at 54% 46%, #fffde0 0 15%, #d2ffff88 15.5%, transparent 35%),
+    linear-gradient(#101730, #246595 33%, var(--ui-accent) 51%, #ffe1be 61%, #163248 62%, #101730);
+}
+#now-playing[data-kind=zen] .album-cover:has(img[hidden])::before {
+  content: "ZEN";
+  align-self: end;
+  padding: 0 0 9% .7em;
+  text-align: center;
+  letter-spacing: .7em;
+  font: italic 16px Georgia, serif;
+  color: var(--ui-text);
+}
