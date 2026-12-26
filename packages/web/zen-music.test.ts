@@ -169,7 +169,7 @@ test("music mute and volume persist independently and resume without decoding ag
   expect(gain.gain.setTargetAtTime.mock.calls).toEqual([[0.25, 0, 0.015]]);
   music.configure({ enabled: false });
   expect(sources[0].stop).toHaveBeenCalledTimes(1);
-  expect(parseMusicPreferences(saved.getItem(MUSIC_STORAGE_KEY))).toEqual({ enabled: false, volume: 0.25 });
+  expect(parseMusicPreferences(saved.getItem(MUSIC_STORAGE_KEY))).toEqual({ enabled: false, volume: 0.25, showNowPlaying: true, cdPosition: "bottom-left" });
   expect(new ZenMusic(() => context as unknown as AudioContext, () => saved).preferences).toEqual(music.preferences);
   music.configure({ enabled: true });
   await music.setPlaying(true);
@@ -190,13 +190,15 @@ test("failed music loads report the error and can be retried", async () => {
 });
 
 test("invalid saved music preferences use defaults and storage failures allow session changes", () => {
-  expect(parseMusicPreferences('{"enabled":true,"volume":2}')).toEqual({ enabled: true, volume: 2 });
+  expect(parseMusicPreferences('{"enabled":true,"volume":2}')).toEqual({ enabled: true, volume: 2, showNowPlaying: true, cdPosition: "bottom-left" });
+  expect(parseMusicPreferences('{"enabled":false,"volume":0.1,"cdPosition":"bottom-right"}'))
+    .toEqual({ enabled: false, volume: 0.1, showNowPlaying: true, cdPosition: "bottom-left" });
   for (const raw of [null, "{", "null", '{"enabled":true,"volume":2.01}', '{"enabled":false,"volume":"0.5"}']) {
-    expect(parseMusicPreferences(raw)).toEqual({ enabled: true, volume: 0.5 });
+    expect(parseMusicPreferences(raw)).toEqual({ enabled: true, volume: 0.5, showNowPlaying: true, cdPosition: "bottom-left" });
   }
   const music = new ZenMusic(() => { throw new Error("Should stay lazy"); }, () => { throw new Error("Storage disabled"); });
   music.configure({ volume: 0.2, enabled: false });
-  expect(music.preferences).toEqual({ enabled: false, volume: 0.2 });
+  expect(music.preferences).toEqual({ enabled: false, volume: 0.2, showNowPlaying: true, cdPosition: "bottom-left" });
   expect(music.message).toContain("session");
 });
 
@@ -206,16 +208,16 @@ test("Audio controls observe saved music preferences and sync playback after edi
   const render = mock(() => {});
   const sync = mock(() => {});
   const controls = setupMusic(music, render, sync);
-  expect(render).toHaveBeenLastCalledWith({ enabled: false, volume: 0.3, message: music.message });
+  expect(render).toHaveBeenLastCalledWith({ enabled: false, volume: 0.3, showNowPlaying: true, cdPosition: "bottom-left", message: music.message });
 
   controls.setVolume(1.5);
   controls.setEnabled(true);
-  expect(render).toHaveBeenLastCalledWith({ enabled: true, volume: 1.5, message: music.message });
-  expect(parseMusicPreferences(saved.getItem(MUSIC_STORAGE_KEY))).toEqual({ enabled: true, volume: 1.5 });
+  expect(render).toHaveBeenLastCalledWith({ enabled: true, volume: 1.5, showNowPlaying: true, cdPosition: "bottom-left", message: music.message });
+  expect(parseMusicPreferences(saved.getItem(MUSIC_STORAGE_KEY))).toEqual({ enabled: true, volume: 1.5, showNowPlaying: true, cdPosition: "bottom-left" });
   expect(sync).toHaveBeenCalledTimes(2);
 
   music.configure({ volume: 1.45 }, false);
-  expect(render).toHaveBeenLastCalledWith({ enabled: true, volume: 1.45, message: music.message });
+  expect(render).toHaveBeenLastCalledWith({ enabled: true, volume: 1.45, showNowPlaying: true, cdPosition: "bottom-left", message: music.message });
   controls.dispose();
   render.mockClear();
   music.configure({ enabled: false });

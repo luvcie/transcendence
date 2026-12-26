@@ -192,9 +192,10 @@
       .setting .inputs { display: flex; align-items: center; gap: 12px; }
       input[type=range] { flex: 1; min-width: 60px; }
       :where(input[type=range], input[type=checkbox]) { accent-color: #22d3ee; }
-      #volume-overlay { position: fixed; right: 1em; bottom: 1em; display: flex; gap: .4em; z-index: 3; color: #fff; font-size: 2em; line-height: 1.2; opacity: 1; transition: none; user-select: none; }
+      #volume-overlay { pointer-events: auto; position: fixed; right: 1em; bottom: 1em; display: flex; gap: .4em; z-index: 3; color: #fff; font-size: 2em; line-height: 1.2; opacity: 1; transition: none; user-select: none; }
       #volume-overlay.fading { opacity: 0; transition: opacity 4s linear; }
       .volume-channel { width: 2em; }
+      .volume-channel::after { content: attr(data-volume-value); display: block; text-align: center; font-size: .4em; }
       .volume-title { display: block; margin-bottom: .25em; text-align: center; }
       .volume-bar { width: 1em; height: 10em; max-height: 45dvh; margin: 0 .5em; border-radius: 3px; background: #fff2; }
       body:has(dialog[open]) #volume-overlay, main[data-replay] #volume-overlay,
@@ -1566,6 +1567,15 @@
       </footer>
       </div>
       <div id="game-touch-controls" class="touch-controls"></div>
+      <figure id="now-playing" class="u-absolute u-m-0" hidden>
+        <div class="jewel-case" aria-hidden="true">
+          <div class="album-cover"><img alt="" hidden /></div>
+        </div>
+        <figcaption class="u-mt-[12px] u-text-ui-text">
+          <span class="u-block u-mb-[4px] u-text-ui-accent">Playing:</span>
+          <strong></strong>
+        </figcaption>
+      </figure>
       <div id="volume-overlay" role="group" aria-label="Gameplay volume" hidden>
         <div id="volume-overlay-sfx" class="volume-channel" data-volume-channel="sfx" role="slider" tabindex="0" aria-label="Sound effects volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="200" aria-valuenow="50">
           <span class="volume-title" aria-hidden="true">SFX</span><div class="volume-bar" aria-hidden="true"></div>
@@ -1744,7 +1754,7 @@
         <div id="sound-list"></div>
       </section>
       <section id="settings-audio" role="tabpanel" aria-labelledby="tab-audio" tabindex="0" hidden>
-        <p class="hint">Scroll during gameplay to adjust volume. Hover a volume bar to change only that channel. Volume above 100% boosts the audio.</p>
+        <p class="hint">Scroll during gameplay to adjust volume. Hover a volume bar to change only that channel. YouTube volume is limited to 100%.</p>
         <div id="audio-settings"></div>
       </section>
       <div class="actions">

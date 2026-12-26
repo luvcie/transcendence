@@ -209,6 +209,8 @@ test("a saved session shows on load, and a log out that cannot reach the server 
 
 test("Escape closes the dialog during a Sprint without leaving the game", async ({ page }) => {
   await serveAuth(page);
+  // Keep the account console check independent of YouTube's third-party iframe script.
+  await page.addInitScript(() => localStorage.setItem("42tris.music-library.v1", '{"selected":"zen","tracks":[]}'));
   await page.goto("/");
   await page.getByRole("button", { name: /^Sprint 40L\b/ }).click();
   await page.getByRole("group", { name: "Sprint 40L options", exact: true }).getByRole("button", { name: "Play", exact: true }).click();

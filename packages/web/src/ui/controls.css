@@ -75,6 +75,57 @@
 .ui-switch-thumb[data-checked] { background: var(--ui-on-accent); }
 .ui-switch-input:focus-visible + .ui-switch-control { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 
+#music-library input { min-width: 0; }
+#music-library button:not(.music-drag-handle) { padding: 6px 8px; }
+.music-destinations, .music-modes, .music-summary, .music-summary-actions, .music-track-actions, #music-library li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.music-destinations { margin-top: 10px; }
+.music-destinations button { margin-left: auto; }
+.music-modes button { flex: 1 1 auto; min-height: 36px; }
+.music-modes [aria-pressed=true] { border-color: var(--ui-accent); color: var(--ui-accent); }
+.music-summary, #music-library li { padding: 10px 0; }
+#music-library li { border-top: 1px solid var(--ui-divider); }
+.music-summary > span, .music-track-toggle { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.music-drag-handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: grab;
+  touch-action: none;
+}
+.music-drag-handle:hover, .music-drag-handle:focus-visible {
+  color: var(--ui-text);
+  background: var(--ui-control);
+  border-color: var(--ui-control-border);
+}
+#music-library ul.is-dragging li:not(.is-dragging) { transition: transform 150ms ease; }
+#music-library li.is-dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--ui-surface);
+  box-shadow: 0 6px 18px #0008;
+}
+#music-library ul.is-dragging, #music-library li.is-dragging * { user-select: none; cursor: grabbing; }
+#music-library label { cursor: pointer; }
+#music-library input[type=checkbox] { flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #music-library ul.is-dragging li:not(.is-dragging) { transition: none; }
+}
+
+@media (max-width: 400px) {
+  #music-library li:has(.music-track-actions button + button) .music-track-actions { flex-basis: 100%; justify-content: flex-end; }
+}
+
 @media (max-width: 480px), (max-height: 650px) {
   .ui-button[data-appearance="card"] { padding: 18px; gap: 8px; }
 }
@@ -84,6 +135,8 @@
 }
 
 @media (pointer: coarse) {
+  #music-library :is(input[type=url], button, .u-field-label) { min-height: 44px; }
+  .music-drag-handle { min-width: 36px; }
   .mode-card-options { padding-inline-end: 62px; }
   .mode-card-options .mode-card-return { width: 44px; height: 44px; top: 4px; right: 8px; }
   .mode-card-options .ui-button[data-appearance="primary"] { min-height: 44px; }

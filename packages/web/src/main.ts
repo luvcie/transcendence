@@ -19,7 +19,8 @@ import { setupSettingsTabs, setupSkins } from "./skin-settings";
 import { SoundPlayer } from "./sound-player";
 import { SoundState } from "./sound-state";
 import { setupSounds } from "./sound-settings";
-import { ZenMusic } from "./zen-music";
+import { Music } from "./music";
+import { mountNowPlaying } from "./now-playing";
 import { mountVolumeOverlay } from "./volume-overlay";
 import { GameSounds } from "./game-sounds";
 import { withMatchReplaySounds, withSprintReplaySounds, type ReplaySoundOutput } from "./replay-sounds";
@@ -120,10 +121,14 @@ const multiplayerSkins = new MultiplayerSkinPreference();
 setupMultiplayerSkinSetting(multiplayerSkins);
 const soundPlayer = new SoundPlayer();
 const cancelKeyCapture = setupKeybinds(bindings, soundPlayer);
-const music = new ZenMusic(() => soundPlayer.audio(), () => localStorage);
+const youtubeHost = document.createElement("div");
+youtubeHost.id = "youtube-player";
+document.querySelector("main")!.append(youtubeHost);
+const music = new Music(() => soundPlayer.audio(), () => localStorage, youtubeHost);
+const nowPlaying = mountNowPlaying(document.querySelector<HTMLElement>("#now-playing")!, music);
 const sounds = new SoundState(() => localStorage, (pack, signal, mode) => soundPlayer.load(pack, signal, mode));
 const audioSettings = mountAudioSettings(document.querySelector<HTMLElement>("#audio-settings")!, music, sounds,
-  syncZenMusic, enabled => soundSettings.setEnabled(enabled));
+  syncMusic, enabled => soundSettings.setEnabled(enabled), nowPlaying.refresh);
 const soundSettings = setupSounds(sounds, soundPlayer, audioSettings.refreshSounds);
 const gameSounds = new GameSounds(() => sounds.preferences.enabled && sounds.preferences.active !== "silent" ? sounds.loaded?.pack : undefined,
   clips => {
@@ -209,7 +214,7 @@ function gameplayActive() {
     && !online?.detailsOpen && !countdown.active && (online ? online.session.canPlay : !!solo && !solo.paused && !solo.result);
 }
 const volumeOverlay = mountVolumeOverlay(document, window, {
-  active: gameplayActive, sfx: sounds, music, feedback: () => soundPlayer.volumeFeedback(), changed: syncZenMusic,
+  active: gameplayActive, sfx: sounds, music, feedback: () => soundPlayer.volumeFeedback(), changed: syncMusic,
 });
 const holdExit = mountHoldExit(window, document, {
   active: () => !atHome && !online && !activePlayback() && !!solo && !solo.paused && !solo.result
@@ -217,10 +222,13 @@ const holdExit = mountHoldExit(window, document, {
   exit: () => showLocalMenu(),
 });
 
-function syncZenMusic() {
-  if (!gameplayActive()) volumeOverlay.hide();
-  void music.setPlaying(!atHome && !online && solo?.mode === "zen" && !solo.paused
-    && !activePlayback() && !document.hidden && !settingsDialog.open && !pauseDialog.open && !abandonDialog.open);
+let musicActive = false;
+function syncMusic() {
+  const active = musicActive = gameplayActive();
+  if (!active) volumeOverlay.hide();
+  const playing = active && document.hasFocus();
+  void music.setPlaying(playing);
+  nowPlaying.setActive(playing);
 }
 
 function releaseSoloControls() {
@@ -248,7 +256,7 @@ function pause() {
   holdExit.cancel();
   if (playback || online || !solo || !SINGLEPLAYER_MODES[solo.mode].pausable || solo.paused || solo.result) return;
   solo.setPaused(true, performance.now());
-  syncZenMusic();
+  syncMusic();
   refreshHud();
   if (solo.result) return;
   inputMount.clear();
@@ -258,9 +266,12 @@ function pause() {
 async function resume() {
   const game = solo;
   const request = modeRequest;
-  if (!online && !playback && game?.mode === "zen") {
-    await music.prepare();
-    if (solo !== game || request !== modeRequest || document.hidden || !document.hasFocus()) return;
+  if (!online && !activePlayback() && game && !game.result) {
+    const preparing = music.prepare(game.mode === "blitz" ? "sprint" : game.mode);
+    if (game.mode === "zen") {
+      await preparing;
+      if (solo !== game || request !== modeRequest || document.hidden || !document.hasFocus()) return;
+    }
   }
   // The header button that opened the dialog being closed gets the focus back when there is no game to return to.
   const opener = settingsDialog.open ? navSettingsButton : accountDialog.open ? guestSummary : null;
@@ -269,7 +280,7 @@ async function resume() {
   accountDialog.close();
   pauseDialog.close();
   if (!online && !playback && solo && SINGLEPLAYER_MODES[solo.mode].pausable) solo.setPaused(false, performance.now());
-  syncZenMusic();
+  syncMusic();
   if (opener && (atHome || solo?.result || activePlayback())) opener.focus({ preventScroll: true });
   else focusView();
 }
@@ -294,7 +305,7 @@ function openSettings(fromMenu: boolean) {
   holdGame(fromMenu);
   settingsDialog.showModal();
   refreshHud();
-  syncZenMusic();
+  syncMusic();
 }
 
 // Sign in and sign up, from the header's account menu: it holds the game like Settings does.
@@ -304,7 +315,7 @@ function openAccount() {
   accountForm.reset();
   accountDialog.showModal();
   refreshHud();
-  syncZenMusic();
+  syncMusic();
 }
 
 function closeAccount() {
@@ -328,9 +339,9 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   if (mode === "zen") {
     status.textContent = "Loading Zen…";
     status.hidden = false;
-    await music.prepare();
+    await music.prepare(mode);
     if (request !== modeRequest) return;
-  } else music.release();
+  } else void music.prepare(mode === "blitz" ? "sprint" : mode);
   countdown.cancel();
   countdownOverlay.hidden = true;
   resetOnFinesseFault = mode === "sprint" && training;
@@ -363,7 +374,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
     solo.setPaused(true, performance.now());
     if (!settingsDialog.open) pauseDialog.showModal();
   }
-  syncZenMusic();
+  syncMusic();
   focusView();
 }
 
@@ -379,6 +390,7 @@ function restartOnFinesseFault(): boolean {
   countdownOverlay.textContent = "3";
   countdownOverlay.hidden = false;
   inputMount.releaseTouches();
+  syncMusic();
   return true;
 }
 
@@ -388,7 +400,7 @@ async function abandonSolo(): Promise<boolean> {
   const wasPaused = solo.paused;
   if (SINGLEPLAYER_MODES[solo.mode].pausable) solo.setPaused(true, performance.now());
   else releaseSoloControls();
-  syncZenMusic();
+  syncMusic();
   inputMount.clear();
   refreshHud();
   if (!solo.active) return true;
@@ -398,10 +410,10 @@ async function abandonSolo(): Promise<boolean> {
     abandonDialog.addEventListener("close", () => resolve(abandonDialog.returnValue === "abandon"), { once: true });
   });
   abandonDialog.showModal();
-  volumeOverlay.hide();
+  syncMusic();
   if (!await choice) {
     if (!wasPaused && SINGLEPLAYER_MODES[solo.mode].pausable) solo.setPaused(false, performance.now());
-    syncZenMusic();
+    syncMusic();
     if (!document.querySelector("dialog[open]")) {
       if (solo.result) document.querySelector<HTMLElement>("#sprint-result-title")!.focus({ preventScroll: true });
       else focusView();
@@ -474,6 +486,8 @@ async function enterOnline() {
   volumeOverlay.hide();
   modeRequest++;
   music.release();
+  // Multiplayer uses the Marathon+ playlist.
+  void music.prepare("marathon");
   countdown.cancel();
   countdownOverlay.hidden = true;
   stopPlayback();
@@ -606,6 +620,7 @@ accountDialog.addEventListener("cancel", e => {
 function handleFocusLoss() {
   volumeOverlay.hide();
   void music.setPlaying(false);
+  nowPlaying.setActive(false);
   soundPlayer.stop();
   if (activePlayback()) {
     activePlayback()!.pause();
@@ -620,8 +635,10 @@ function handleFocusLoss() {
 }
 
 window.addEventListener("blur", handleFocusLoss);
+window.addEventListener("focus", syncMusic);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) handleFocusLoss();
+  else syncMusic();
 });
 
 function syncPlaybackControls(): void { replayControls.sync(); }
@@ -780,7 +797,7 @@ function refreshHud() {
   if (marathon?.callout) setText(marathonCallout, marathon.callout);
   if (solo?.result && !online && !playback && resultPanel.hidden) {
     holdExit.cancel();
-    volumeOverlay.hide();
+    syncMusic();
     const result = solo.result;
     const m = result.marathon;
     const b = result.blitz;
@@ -968,6 +985,7 @@ function frame(now: number) {
     syncPlaybackControls();
   } else if (online) {
     online.update();
+    if (gameplayActive() !== musicActive) syncMusic();
     const session = online?.session;
     const state = session?.prediction?.gameState();
     if (state) { display = snapshotDisplay(state); gameSounds.observe(display, onlineSoundIdentity()); refreshHud(); }
@@ -987,7 +1005,9 @@ function frame(now: number) {
     }
   } else if (solo) {
     setHidden(status, false);
+    const counting = countdown.active;
     const label = countdown.label(now);
+    if (counting && label === null) syncMusic();
     setHidden(countdownOverlay, label === null);
     if (label !== null) setText(countdownOverlay, label);
     else {
@@ -1007,12 +1027,19 @@ let frameId = requestAnimationFrame(frame);
 window.addEventListener("pagehide", e => {
   holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop();
   if (!e.persisted) {
-    showView.disposeHome(); audioSettings.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
+    showView.disposeHome(); audioSettings.dispose(); nowPlaying.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
     accountForm.dispose(); disposeAccountMenu();
     inputMount(); replayControls.dispose(); stopPlayback();
   }
 });
 // A page restored from the back/forward cache may have missed a log in or out in another tab.
-window.addEventListener("pageshow", e => { if (e.persisted) { online?.session.start(); frameId = requestAnimationFrame(frame); void account.refresh(); } });
+window.addEventListener("pageshow", e => {
+  if (!e.persisted) return;
+  online?.session.start();
+  if (solo && !solo.result) { void music.prepare(solo.mode === "blitz" ? "sprint" : solo.mode); syncMusic(); }
+  else if (online) { void music.prepare("marathon"); syncMusic(); }
+  frameId = requestAnimationFrame(frame);
+  void account.refresh();
+});
 if (entryView === "emoji" || entryView === "minolens") showTool(entryView, false);
 else if (!atHome) enterOnline();

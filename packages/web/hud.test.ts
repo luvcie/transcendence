@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { COLS, DEFAULT_HANDLING, Game, Input, MINOS, Piece, ROWS, SPAWN_Y, spawnX, type PieceId } from "@42tris/core";
 import { SprintRecorder, verifySprintReplayExecution } from "@42tris/replay";
 import { Singleplayer, SINGLEPLAYER_MODES, ICE_ROW_MAX_HP, formatTime, finesseSummary } from "./src/singleplayer";
@@ -24,7 +24,7 @@ function appFunction<Args extends unknown[] = number[]>(name: string, next: stri
 }
 
 function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
-  const document = new FakeDocument();
+  const document = Object.assign(new FakeDocument(), { hasFocus: () => true });
   let writes = 0;
   const node = (id: string) => document.querySelector(`#${id}`);
   const names = {
@@ -52,6 +52,9 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
     },
     coarsePointer: { matches: false }, phonePortrait: { matches: false },
     holdExit: { cancel() {} }, volumeOverlay: { hide() {} },
+    music: { prepare: mock((_mode: string) => {}), setPlaying: mock((_playing: boolean) => {}) },
+    nowPlaying: { setActive: mock((_playing: boolean) => {}) },
+    activePlayback: () => null,
     atHome: false, competitivePlayback: null, countdown: { active: false, label: () => null },
     holdCtx: node("hold-preview").context, nextCtx: node("next-preview").context,
     ctx: node("board").context, skins: { loaded: undefined }, showGhost: true,
@@ -90,10 +93,47 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
   }
   const refresh = appFunction("refreshHud", "\nfunction applyInput", context);
   const render = appFunction("render", "\nfunction toggleMenu", context);
-  Object.assign(context, { refreshHud: refresh, render });
+  const syncMusic = appFunction("syncMusic", "\nfunction releaseSoloControls", context);
+  const gameplayActive = appFunction("gameplayActive", "\nconst volumeOverlay", context);
+  Object.assign(context, { refreshHud: refresh, render, syncMusic, gameplayActive, musicActive: false });
   const frame = appFunction("frame", "\nlet frameId", context);
-  return { context, node, refresh, render, frame, styleValues, writes: () => writes };
+  return { context, node, refresh, render, frame, syncMusic, styleValues, writes: () => writes };
 }
+
+test.each(["zen", "sprint"] as const)("%s music requires visible, focused solo or multiplayer gameplay with no dialog or replay", mode => {
+  const { context, node, syncMusic } = harness(mode);
+  const check = (playing: boolean) => {
+    syncMusic();
+    expect(context.music.setPlaying).toHaveBeenLastCalledWith(playing);
+    expect(context.nowPlaying.setActive).toHaveBeenLastCalledWith(playing);
+  };
+  check(true);
+  for (const id of ["settings-dialog", "account-dialog", "pause-dialog", "abandon-dialog"]) {
+    node(id).open = true;
+    check(false);
+    node(id).open = false;
+  }
+  context.document.hidden = true;
+  check(false);
+  context.document.hidden = false;
+  context.document.hasFocus = () => false;
+  check(false);
+  context.document.hasFocus = () => true;
+  context.countdown.active = true;
+  check(false);
+  context.countdown.active = false;
+  check(true);
+  context.atHome = true;
+  check(false);
+  context.atHome = false;
+  context.online = { session: { canPlay: true } };
+  check(true);
+  context.online = { session: { canPlay: false } };
+  check(false);
+  context.online = null;
+  Object.assign(context, { activePlayback: () => ({}) });
+  check(false);
+});
 
 test("unchanged HUD and preview values perform no writes, including after external DOM changes", () => {
   const h = harness();
@@ -252,13 +292,15 @@ test("Sprint keeps its clock running while Settings is open and releases held in
     resetOnFinesseFault: false, soundOnFinesseFault: false,
     homePreferences: createHomePreferences(() => ({ getItem: () => null, setItem() {} })),
     soundedGame: null, soundedResult: null, gameSounds: { reset() {}, observe() {} },
-    music: { release() {} }, stopPlayback() {}, showView() {}, focusView() {}, syncZenMusic() {},
+    stopPlayback() {}, showView() {}, focusView() {},
     inputMount: { ...h.context.inputMount, setTouchBlocked() {} },
     countdown: { ...h.context.countdown, cancel() {} },
     activePlayback: () => null, settingsFromMenu: false, ACTIONS,
   });
   const launch = appFunction<["sprint", boolean]>("launchMode", "\nfunction restart()", context);
   await launch("sprint", false);
+  expect(context.music.prepare).toHaveBeenCalledWith("sprint");
+  expect(context.music.setPlaying).toHaveBeenLastCalledWith(true);
   Object.assign(context, {
     restartOnFinesseFault: () => false,
     releaseSoloControls: appFunction("releaseSoloControls", "\nfunction focusView", context),
@@ -274,6 +316,7 @@ test("Sprint keeps its clock running while Settings is open and releases held in
   context.pressed.set("ArrowLeft", "left");
   h.node("nav-settings-button").dispatchEvent(new Event("click"));
   expect(h.node("settings-dialog").open).toBe(true);
+  expect(context.music.setPlaying).toHaveBeenLastCalledWith(false);
   expect(context.pressed.size).toBe(0);
   expect(run.paused).toBe(false);
   now += 3000;
@@ -281,6 +324,7 @@ test("Sprint keeps its clock running while Settings is open and releases held in
   expect(h.node("elapsed-time").textContent).toBe("0:03.000");
   close();
   expect(h.node("settings-dialog").open).toBe(false);
+  expect(context.music.setPlaying).toHaveBeenLastCalledWith(true);
   for (let i = 0; !run.result && i < 30; i++) run.apply(Input.HardDrop, ++now);
   expect(run.result!.elapsedMs).toBe(now - 1);
   const replay = await run.finish();
@@ -316,6 +360,7 @@ test.each(["complete", "failed"])("%s results keep text, focus and repeated refr
   h.refresh();
   expect(h.node("sprint-result").hidden).toBe(false);
   expect(h.node("sprint-outcome").textContent).toBe(outcome === "complete" ? "Sprint complete" : "Topped out");
+  expect(h.context.music.setPlaying).toHaveBeenLastCalledWith(false);
   expect(h.node("result-time").textContent).toBe("0:12.345");
   expect(h.node("result-lines").textContent).toBe(`40 / 40 lines cleared${outcome === "failed" ? ". Attempt failed." : ""}`);
   expect(h.node("result-pieces").textContent).toBe("102 pieces placed");
