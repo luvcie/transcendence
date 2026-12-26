@@ -1,7 +1,7 @@
 import { Card } from "@kobalte/core/card";
 import { Tooltip } from "@kobalte/core/tooltip";
 import { render, type JSX } from "@solidjs/web";
-import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 import { Piece, type PieceId } from "@42tris/core";
 import { toolPaths } from "./app-view";
 import { cellPixels, onResolutionChange, pixelRatio } from "./canvas-resolution";
@@ -31,19 +31,6 @@ function DirectMode(props: {
       <span class="home-card-description u-leading-[1.5]">{props.description}</span>
     </span>
     <span class="u-text-ui-accent" aria-hidden="true">→</span>
-  </Button>;
-}
-
-function PlannedMode(props: { name: string; description: string; piece: PieceId }) {
-  const id = createUniqueId();
-
-  return <Button appearance="card" class="mode-card-front mode-card-planned" disabled
-    aria-labelledby={`${id}-title`} aria-describedby={`${id}-description planned-mode-status`}>
-    <ModeIcon piece={props.piece} />
-    <span class="u-grid u-gap-[4px]">
-      <span id={`${id}-title`} class="u-card-title">{props.name}</span>
-      <span id={`${id}-description`} class="home-card-description u-leading-[1.5]">{props.description}</span>
-    </span>
   </Button>;
 }
 
@@ -154,7 +141,6 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
   return <>
     <section ref={singleplayer} class="u-grid u-grid-rows-subgrid u-row-span-5" aria-labelledby="home-title">
       <h2 id="home-title" class="menu-label" tabindex="-1" ref={heading => props.headingRef(heading)}>Singleplayer</h2>
-      <span id="planned-mode-status" hidden>Planned</span>
       <DirectMode mode="marathon" name="Marathon+" description="Fight for your life." piece={Piece.T} chooseMode={props.actions.chooseMode} />
       <ModeCard mode="sprint" name="Sprint 40L" description="Clear 40 lines as fast as possible." piece={Piece.I} chooseMode={props.actions.chooseMode}>
         <CheckboxField id="sprint-reset-finesse" preference="resetOnFinesseFault" checked={options().sprint.resetOnFinesseFault}
@@ -166,7 +152,7 @@ function HomeScreen(props: HomeScreenProps & { headingRef: (heading: HTMLHeading
           Sound on finesse fault
         </CheckboxField>
       </ModeCard>
-      <PlannedMode name="Blitz" description="2 minutes fun." piece={Piece.Z} />
+      <DirectMode mode="blitz" name="Blitz" description="2 minutes fun." piece={Piece.Z} chooseMode={props.actions.chooseMode} />
       <ModeCard mode="zen" name="Zen" description="Endless practice." piece={Piece.O} chooseMode={props.actions.chooseMode}>
         <CheckboxField id="zen-sound-finesse" preference="soundOnFinesseFault" checked={options().zen.soundOnFinesseFault}
           onChange={checked => props.preferences.setOption({ mode: "zen", option: "soundOnFinesseFault", checked })}>

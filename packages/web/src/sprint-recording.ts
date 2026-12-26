@@ -1,8 +1,8 @@
 import type { Handling } from "@42tris/core";
-import { SprintRecorder, type SprintReplay } from "@42tris/replay";
+import { SprintRecorder, type TimedMode, type TimedReplay } from "@42tris/replay";
 
 export interface CompletedSprintRecording {
-  readonly replay: SprintReplay;
+  readonly replay: TimedReplay;
   readonly json: string;
 }
 
@@ -14,14 +14,15 @@ interface StoredRecording {
 let active: SprintRecorder | null = null;
 let last: StoredRecording | null = null;
 
-export function startSprintRecording(seed: number, now: number, handling: Handling, resetOnFinesseFault = false): SprintRecorder {
+export function startSprintRecording(seed: number, now: number, handling: Handling, resetOnFinesseFault = false,
+  mode: TimedMode = "sprint"): SprintRecorder {
   abandonSprintRecording();
-  const recorder = new SprintRecorder(seed, now, handling, { abandonOnFinesseFault: resetOnFinesseFault });
+  const recorder = new SprintRecorder(seed, now, handling, { abandonOnFinesseFault: resetOnFinesseFault, mode });
   active = recorder;
   void recorder.completion.then(replay => {
     const json = recorder.json;
     if (replay && json) last = { recorder, recording: { replay, json } };
-    else if (recorder.error) console.warn("Sprint replay recording failed:", recorder.error.message);
+    else if (recorder.error) console.warn("Replay recording failed:", recorder.error.message);
   });
   return recorder;
 }
@@ -32,7 +33,7 @@ export function abandonSprintRecording(): void {
   recorder?.abandon();
 }
 
-/** Last sealed Sprint attempt, ready for the playback milestone to consume. */
+/** Last verified Sprint or Blitz attempt. */
 export function lastSprintRecording(): CompletedSprintRecording | null {
   return last?.recording ?? null;
 }

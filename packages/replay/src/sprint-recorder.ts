@@ -1,7 +1,8 @@
 import {
+  BLITZ_TIME_MS,
   DEFAULT_HANDLING,
-  PRACTICE_LOCK,
   Singleplayer,
+  type BlitzHudState,
   type Game,
   type Handling,
   type InputId,
@@ -11,23 +12,20 @@ import {
 import { computeFinalStateDigest, decodeReplayJson, encodeReplay, sealReplay } from "./decode";
 import { ReplayError } from "./errors";
 import {
+  BLITZ_MODE_ID,
+  BLITZ_MODE_VERSION,
   CURRENT_REPLAY_VERSIONS,
   MAX_TIMESTAMP_MS,
   SPRINT_MODE_ID,
   SPRINT_MODE_VERSION,
-  type SprintReplay,
+  type TimedReplay,
+  type UnsignedBlitzReplay,
   type UnsignedSprintReplay,
 } from "./format";
 import { resolveReplayLimits, type ReplayDecodeOptions, type ReplayLimits } from "./limits";
 import type { SoloInitial, SoloOperation, SoloRecord } from "./solo-driver";
-import {
-  SPRINT_GRAVITY_MS,
-  SPRINT_PREVIEW_COUNT,
-  SPRINT_READY_MS,
-  SPRINT_TARGET,
-  SPRINT_WIDTH,
-} from "./sprint-driver";
-import { isSprintReplay, verifySprintReplayExecution } from "./verify";
+import { SPRINT_TARGET, timedInitial, type TimedMode } from "./sprint-driver";
+import { isTimedReplay, verifySprintReplayExecution } from "./verify";
 
 export type SprintRecorderStatus = "recording" | "finalizing" | "complete" | "failed" | "abandoned";
 
@@ -35,6 +33,8 @@ export interface SprintRecorderOptions extends ReplayDecodeOptions {
   /** Stable replay identifier. Defaults to a seed/start-time identifier. */
   id?: string;
   abandonOnFinesseFault?: boolean;
+  /** Blitz records through the same controller and journal. Defaults to Sprint. */
+  mode?: TimedMode;
 }
 
 const ENVELOPE_RESERVE = 4096;
@@ -80,8 +80,8 @@ interface TerminalSnapshot {
  * journal is sealed and verified against the same Sprint driver used by imports.
  */
 export class SprintRecorder {
-  readonly mode = "sprint" as const;
-  readonly completion: Promise<SprintReplay | null>;
+  readonly mode: TimedMode;
+  readonly completion: Promise<TimedReplay | null>;
 
   private readonly controller: Singleplayer;
   private readonly initial: SoloInitial;
@@ -90,12 +90,12 @@ export class SprintRecorder {
   private readonly startedAt: number;
   private readonly abandonOnFinesseFault: boolean;
   private readonly records: SoloRecord[] = [];
-  private readonly resolveCompletion: (replay: SprintReplay | null) => void;
+  private readonly resolveCompletion: (replay: TimedReplay | null) => void;
   private statusValue: SprintRecorderStatus = "recording";
   private failure: ReplayError | null = null;
   private terminal: TerminalSnapshot | null = null;
-  private finalization: Promise<SprintReplay | null> | null = null;
-  private completed: SprintReplay | null = null;
+  private finalization: Promise<TimedReplay | null> | null = null;
+  private completed: TimedReplay | null = null;
   private completedJson: string | null = null;
   private estimatedBytes = 0;
 
@@ -105,26 +105,18 @@ export class SprintRecorder {
       throw new RangeError("Sprint start time must be a finite non-negative number");
     }
     const normalizedSeed = seed | 0;
+    this.mode = options.mode ?? "sprint";
     this.limits = resolveReplayLimits(options);
-    this.id = options.id ?? `sprint-${normalizedSeed}-${now}`;
+    this.id = options.id ?? `${this.mode}-${normalizedSeed}-${now}`;
     if (this.id.length === 0 || this.id.length > this.limits.maxStringLength) {
       throw new RangeError("Invalid replay identifier");
     }
-    this.initial = {
-      seed: normalizedSeed,
-      gravityMs: SPRINT_GRAVITY_MS,
-      previewCount: SPRINT_PREVIEW_COUNT,
-      handling: { ...handling },
-      readyMs: SPRINT_READY_MS,
-      lockProfile: PRACTICE_LOCK,
-      width: SPRINT_WIDTH,
-      zen: false,
-    };
+    this.initial = timedInitial(this.mode, normalizedSeed, handling);
     this.startedAt = now;
     this.abandonOnFinesseFault = options.abandonOnFinesseFault ?? false;
-    this.controller = new Singleplayer("sprint", normalizedSeed, now, handling);
-    let resolveCompletion!: (replay: SprintReplay | null) => void;
-    this.completion = new Promise<SprintReplay | null>(resolve => { resolveCompletion = resolve; });
+    this.controller = new Singleplayer(this.mode, normalizedSeed, now, handling);
+    let resolveCompletion!: (replay: TimedReplay | null) => void;
+    this.completion = new Promise<TimedReplay | null>(resolve => { resolveCompletion = resolve; });
     this.resolveCompletion = resolveCompletion;
     this.record({ type: "tick", atMs: now });
     this.controller.tick(now);
@@ -132,6 +124,7 @@ export class SprintRecorder {
 
   get game(): Game { return this.controller.game; }
   get result(): SprintResult | null { return this.controller.result; }
+  get blitz(): BlitzHudState | null { return this.controller.blitz; }
   get started(): boolean { return this.controller.started; }
   get active(): boolean { return this.controller.active; }
   get paused(): boolean { return this.controller.paused; }
@@ -139,7 +132,7 @@ export class SprintRecorder {
   get undoCount(): number { return this.controller.undoCount; }
   get status(): SprintRecorderStatus { return this.statusValue; }
   get error(): ReplayError | null { return this.failure; }
-  get replay(): SprintReplay | null { return this.completed; }
+  get replay(): TimedReplay | null { return this.completed; }
   get json(): string | null { return this.completedJson; }
 
   replayState(): SingleplayerReplayState { return this.controller.replayState(); }
@@ -164,7 +157,7 @@ export class SprintRecorder {
 
   setPaused(paused: boolean, now: number): void {
     this.controller.setPaused(paused, now);
-    // Sprint ignores the pause flag but still observes the controller clock.
+    // Timed modes ignore pause but still observe the clock.
     this.record({ type: "tick", atMs: now });
     this.observeTerminal();
   }
@@ -185,7 +178,7 @@ export class SprintRecorder {
    * Resolves with the sealed, decoded replay after terminal verification. Returns
    * null for unfinished, abandoned, failed or over-limit attempts. Idempotent.
    */
-  finish(): Promise<SprintReplay | null> {
+  finish(): Promise<TimedReplay | null> {
     if (this.finalization) return this.finalization;
     return Promise.resolve(this.completed);
   }
@@ -244,11 +237,11 @@ export class SprintRecorder {
     this.resolveCompletion(null);
   }
 
-  private async seal(): Promise<SprintReplay | null> {
+  private async seal(): Promise<TimedReplay | null> {
     const terminal = this.terminal!;
     try {
       const finalStateDigest = await computeFinalStateDigest(terminal.state, terminal.modeState);
-      const payload: UnsignedSprintReplay = {
+      const sprint: UnsignedSprintReplay = {
         versions: CURRENT_REPLAY_VERSIONS,
         id: this.id,
         kind: "solo",
@@ -270,13 +263,20 @@ export class SprintRecorder {
           topOut: terminal.state.state.topOut,
         },
       };
+      const blitz = terminal.result.blitz;
+      const payload: UnsignedSprintReplay | UnsignedBlitzReplay = blitz ? {
+        ...sprint,
+        mode: { id: BLITZ_MODE_ID, version: BLITZ_MODE_VERSION, config: { timeMs: BLITZ_TIME_MS } },
+        end: { ...sprint.end, reason: terminal.result.outcome === "complete" ? "time" : "top-out" },
+        summary: { ...sprint.summary, score: blitz.score, level: blitz.level },
+      } : sprint;
       const sealed = await sealReplay(payload);
       const json = encodeReplay(sealed);
       if (new TextEncoder().encode(json).length > this.limits.maxBytes) {
         throw new ReplayError("resource-limit", "Sprint replay byte limit exceeded");
       }
       const decoded = await decodeReplayJson(json, this.limits);
-      if (!isSprintReplay(decoded)) throw new ReplayError("malformed", "Recorded journal is not a Sprint replay");
+      if (!isTimedReplay(decoded)) throw new ReplayError("malformed", "Expected a timed replay");
       await verifySprintReplayExecution(decoded);
       this.completed = decoded;
       this.completedJson = json;

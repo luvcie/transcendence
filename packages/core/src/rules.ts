@@ -28,7 +28,7 @@ export interface Clear {
 
 export function classifySpin(
   board: Uint8Array, piece: PieceId, rot: number, x: number, y: number,
-  lastWasRotation: boolean, lastKickIndex: number,
+  lastWasRotation: boolean, lastKickIndex: number, tSpinsOnly = false,
 ): Spin {
   const width = board.length / ROWS;
   if (!lastWasRotation) return "none";
@@ -41,15 +41,16 @@ export function classifySpin(
       return (corners[rot] && corners[(rot + 1) & 3]) || lastKickIndex === 4 ? "full" : "mini";
     }
   }
+  if (tSpinsOnly) return "none";
   return !canPlace(board, piece, rot, x - 1, y) && !canPlace(board, piece, rot, x + 1, y)
     && !canPlace(board, piece, rot, x, y - 1) && !canPlace(board, piece, rot, x, y + 1)
     ? "mini" : "none";
 }
 
-export function resolveClear(previous: ClearStats, clear: Clear): { stats: ClearStats; attacks: readonly Attack[] } {
+export function resolveClear(previous: ClearStats, clear: Clear, blitz = false): { stats: ClearStats; attacks: readonly Attack[] } {
   const { lines, spin, allClear, garbage } = clear;
   const combo = lines ? previous.combo + 1 : -1;
-  const qualifies = lines > 0 && (lines === 4 || spin !== "none" || allClear);
+  const qualifies = lines > 0 && (lines === 4 || spin !== "none" || (allClear && !blitz));
   const chainLength = qualifies ? previous.chainLength + 1 : lines ? 0 : previous.chainLength;
   const b2b = Math.max(0, chainLength - 1);
   const attacks: Attack[] = [];

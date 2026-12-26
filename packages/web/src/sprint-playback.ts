@@ -1,11 +1,12 @@
-import type { GameState, SprintResult } from "@42tris/core";
+import type { BlitzHudState, GameState, SprintResult } from "@42tris/core";
 import {
   ReplayError,
   SprintDriver,
-  isSprintReplay,
+  isTimedReplay,
+  timedModeOf,
   verifySprintReplayExecution,
   type SoloRecord,
-  type SprintReplay,
+  type TimedReplay,
 } from "@42tris/replay";
 
 export const PLAYBACK_SPEEDS = [0.5, 1, 2, 4] as const;
@@ -36,7 +37,7 @@ function checkSpeed(value: number): PlaybackSpeed {
  * never depend on framerate or playback speed.
  */
 export class SprintPlayback {
-  readonly replay: SprintReplay;
+  readonly replay: TimedReplay;
   private readonly records: readonly SoloRecord[];
   private readonly originMs: number;
   private readonly lengthMs: number;
@@ -47,7 +48,7 @@ export class SprintPlayback {
   private playingValue = true;
   private disposedValue = false;
 
-  private constructor(replay: SprintReplay, options: SprintPlaybackOptions) {
+  private constructor(replay: TimedReplay, options: SprintPlaybackOptions) {
     if (options === null || typeof options !== "object" || Array.isArray(options)) {
       throw new ReplayError("malformed", "Invalid playback options");
     }
@@ -56,15 +57,15 @@ export class SprintPlayback {
     this.originMs = recordAt(this.records[0]!);
     this.lengthMs = Math.max(0, recordAt(this.records[this.records.length - 1]!) - this.originMs);
     this.speedValue = options.speed === undefined ? 1 : checkSpeed(options.speed);
-    this.driver = new SprintDriver(replay.initial);
+    this.driver = new SprintDriver(replay.initial, timedModeOf(replay));
     this.applyThrough(0);
     this.playingValue = options.paused !== true && !this.complete;
   }
 
   /** Verifies the journal once, up front, and never re-runs verification while rendering. */
-  static async create(replay: SprintReplay, options: SprintPlaybackOptions = {}): Promise<SprintPlayback> {
-    if (replay === null || typeof replay !== "object" || !isSprintReplay(replay)) {
-      throw new ReplayError("unsupported", "Only Sprint replays can be watched");
+  static async create(replay: TimedReplay, options: SprintPlaybackOptions = {}): Promise<SprintPlayback> {
+    if (replay === null || typeof replay !== "object" || !isTimedReplay(replay)) {
+      throw new ReplayError("unsupported", "Only Sprint and Blitz replays can be watched");
     }
     if (!Array.isArray(replay.records) || replay.records.length === 0) {
       throw new ReplayError("malformed", "Sprint replay has no journal");
@@ -89,6 +90,8 @@ export class SprintPlayback {
   get started(): boolean { return this.driver.modeState.running; }
   get state(): GameState { return this.driver.state; }
   get result(): SprintResult | null { return this.driver.result; }
+  /** Score, level and time left while a Blitz replay plays, null for Sprint. */
+  get blitz(): BlitzHudState | null { return this.driver.blitz; }
   get outcome(): "complete" | "failed" { return this.replay.summary.outcome; }
 
   /**
@@ -129,7 +132,7 @@ export class SprintPlayback {
     }
     if (this.disposedValue) return;
     if (positionMs < this.position && recordAt(this.records[this.cursor - 1]!) - this.originMs > positionMs) {
-      this.driver = new SprintDriver(this.replay.initial);
+      this.driver = new SprintDriver(this.replay.initial, timedModeOf(this.replay));
       this.cursor = 0;
     }
     this.position = positionMs;
@@ -140,7 +143,7 @@ export class SprintPlayback {
   /** Returns to the initial journal state and plays from the beginning. */
   restart(): void {
     if (this.disposedValue) return;
-    this.driver = new SprintDriver(this.replay.initial);
+    this.driver = new SprintDriver(this.replay.initial, timedModeOf(this.replay));
     this.cursor = 0;
     this.position = 0;
     this.applyThrough(0);

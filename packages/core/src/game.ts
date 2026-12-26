@@ -88,6 +88,8 @@ export class Game {
   lastKickIndex = 0;
   lastWasClear = false;
   clutchCount = 0;
+  private blitz: boolean;
+  dropScore = 0;
 
   private bag: Bag;
   private gravityMs: number;
@@ -118,7 +120,7 @@ export class Game {
 
   constructor(seed: number, gravityMs = 500, previewCount = 5, handling: Handling = DEFAULT_HANDLING, readyMs = 0,
     settlement: SettlePlacement | null = null, lockProfile: LockProfile = PRACTICE_LOCK, width = COLS,
-    { unlimitedHold = false }: { unlimitedHold?: boolean } = {}) {
+    { unlimitedHold = false, blitz = false }: { unlimitedHold?: boolean; blitz?: boolean } = {}) {
     validateBoardWidth(width);
     this.width = width;
     this.board = createBoard(width);
@@ -129,6 +131,10 @@ export class Game {
       || !Number.isFinite(readyMs) || readyMs < 0 || typeof unlimitedHold !== "boolean") throw new RangeError("Invalid game configuration");
     if (settlement !== null && typeof settlement !== "function") throw new TypeError("Invalid settlement callback");
     this.settlement = settlement;
+    if (typeof blitz !== "boolean" || blitz && (lockProfile !== LEAGUE_LOCK || width !== COLS || unlimitedHold || !settlement)) {
+      throw new RangeError("Invalid Blitz configuration");
+    }
+    this.blitz = blitz;
     this.unlimitedHold = unlimitedHold;
     this.handling = { ...handling };
     this.bag = new Bag(seed);
@@ -206,6 +212,7 @@ export class Game {
       config: {
         width: this.width, gravityMs: this.gravityMs, lockProfile: this.lockProfile,
         ...(this.unlimitedHold && { unlimitedHold: true }),
+        ...(this.blitz && { blitz: true }),
         handling: { das: this.handling.das, arr: this.handling.arr, sddas: this.handling.sddas, sdarr: this.handling.sdarr },
       },
       state: {
@@ -213,6 +220,7 @@ export class Game {
         topOut: this.topOut, held: this.held, holdUsed: this.holdUsed,
         lastWasRotation: this.lastWasRotation, lastKickIndex: this.lastKickIndex,
         lastWasClear: this.lastWasClear, clutchCount: this.clutchCount,
+        ...(this.blitz && { dropScore: this.dropScore }),
         lastNow: this.lastNow, observedNow: this.observedNow, fallAcc: this.fallAcc, lockElapsed: this.lockElapsed,
         lockResets: this.lockResets, groundedAt: this.groundedAt, rotationResets: this.rotationResets, lowestY: this.lowestY,
         leagueOriginMs: this.leagueOriginMs, leagueFrame: this.leagueFrame,
@@ -253,6 +261,8 @@ export class Game {
     this.gravityMs = s.config.gravityMs;
     this.lockProfile = s.config.lockProfile;
     this.unlimitedHold = s.config.unlimitedHold ?? false;
+    this.blitz = s.config.blitz ?? false;
+    this.dropScore = s.state.dropScore ?? 0;
     this.handling = s.config.handling;
     this.lastResult = s.lastResult;
     this.events = s.events;
@@ -272,6 +282,7 @@ export class Game {
   setZen(enabled: boolean): void {
     this.requireOutsideSettlement();
     if (enabled === this.zenEnabled) return;
+    if (enabled && this.blitz) throw new RangeError("Blitz does not support Zen undo");
     if (enabled && this.observedNow >= 0) {
       this.tick(this.observedNow);
       if (!this.paused && !this.starting && !this.topOut) this.advanceTo(this.observedNow);
@@ -395,17 +406,17 @@ export class Game {
   }
 
   private hardDrop(): void {
-    this.dropToSurface();
+    this.dropToSurface(2);
     this.lock();
   }
 
   private lock(): void {
-    const spin = classifySpin(this.board, this.piece, this.rot, this.x, this.y, this.lastWasRotation, this.lastKickIndex);
+    const spin = classifySpin(this.board, this.piece, this.rot, this.x, this.y, this.lastWasRotation, this.lastKickIndex, this.blitz);
     const board = copyBoardEdges(this.board, this.board.slice());
     place(board, this.piece, this.rot, this.x, this.y);
     const { rows, garbage, hitIce } = clearRows(board);
     const allClear = rows.length > 0 && board.every(cell => cell === 0);
-    const { stats, attacks } = resolveClear(this.stats, { lines: rows.length, spin, allClear, garbage });
+    const { stats, attacks } = resolveClear(this.stats, { lines: rows.length, spin, allClear, garbage }, this.blitz);
     const result: LockResult = Object.freeze({
       type: "lock", sequence: this.sequence + 1, atMs: this.lastNow, piece: this.piece,
       rows: Object.freeze(rows), spin, allClear, stats, attacks,
@@ -528,9 +539,10 @@ export class Game {
     }
   }
 
-  private fallOne(): boolean {
+  private fallOne(points = this.softHeld ? 1 : 0): boolean {
     if (!canPlace(this.board, this.piece, this.rot, this.x, this.y + 1)) return false;
     this.y++;
+    if (this.blitz) this.dropScore += points;
     this.lastWasRotation = false;
     this.refreshLock("fall");
     this.noteGroundContact();
@@ -585,8 +597,8 @@ export class Game {
     return true;
   }
 
-  private dropToSurface(): void {
-    while (this.fallOne()) {}
+  private dropToSurface(points?: number): void {
+    while (this.fallOne(points)) {}
   }
 
   private instantSoftDrop(): void {
@@ -811,6 +823,7 @@ export class Game {
       this.fallAcc = (progress - rows) * this.gravityMs;
       if (rows > 0) {
         this.y += rows;
+        if (this.blitz && this.softHeld) this.dropScore += rows;
         this.lastWasRotation = false;
       }
       this.refreshLock("fall");
