@@ -246,7 +246,7 @@ function focusView() {
 
 function pause() {
   holdExit.cancel();
-  if (playback || online || !solo || solo.mode === "sprint" || solo.paused || solo.result) return;
+  if (playback || online || !solo || !SINGLEPLAYER_MODES[solo.mode].pausable || solo.paused || solo.result) return;
   solo.setPaused(true, performance.now());
   syncZenMusic();
   refreshHud();
@@ -268,13 +268,13 @@ async function resume() {
   settingsDialog.close();
   accountDialog.close();
   pauseDialog.close();
-  if (!online && !playback && solo && solo.mode !== "sprint") solo.setPaused(false, performance.now());
+  if (!online && !playback && solo && SINGLEPLAYER_MODES[solo.mode].pausable) solo.setPaused(false, performance.now());
   syncZenMusic();
   if (opener && (atHome || solo?.result || activePlayback())) opener.focus({ preventScroll: true });
   else focusView();
 }
 
-// Before a dialog covers the game: a replay, Marathon+ and Zen pause, a sprint keeps its clock but lets go of the keys,
+// Before a dialog covers the game: a replay, Marathon+ and Zen pause, Sprint and Blitz keep running,
 // an online game releases them. From the pause menu the game is already paused.
 function holdGame(fromMenu: boolean) {
   holdExit.cancel();
@@ -282,7 +282,7 @@ function holdGame(fromMenu: boolean) {
   if (replay) { replay.pause(); lastFrameAt = null; syncPlaybackControls(); }
   if (fromMenu) pauseDialog.close();
   else if (online) online.session.release();
-  else if (solo?.mode !== "sprint") {
+  else if (!solo || SINGLEPLAYER_MODES[solo.mode].pausable) {
     solo?.setPaused(true, performance.now());
     inputMount.clear();
   } else releaseSoloControls();
@@ -334,14 +334,14 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   countdown.cancel();
   countdownOverlay.hidden = true;
   resetOnFinesseFault = mode === "sprint" && training;
-  soundOnFinesseFault = mode === "marathon" ? false : homePreferences.getSnapshot()[mode].soundOnFinesseFault;
+  soundOnFinesseFault = mode === "marathon" || mode === "blitz" ? false : homePreferences.getSnapshot()[mode].soundOnFinesseFault;
   stopPlayback();
   const random = new Uint32Array(1);
   do { crypto.getRandomValues(random); } while (random[0] === seed);
   seed = random[0];
   const now = performance.now();
-  if (mode === "sprint") {
-    solo = startSprintRecording(seed, now, handling, resetOnFinesseFault);
+  if (mode === "sprint" || mode === "blitz") {
+    solo = startSprintRecording(seed, now, handling, resetOnFinesseFault, mode);
   } else {
     abandonSprintRecording();
     solo = new Singleplayer(mode, seed, now, handling, Number(widthSelect.value));
@@ -359,7 +359,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   refreshHud();
   status.textContent = `${SINGLEPLAYER_MODES[mode].name} (${solo.game.width} wide)`;
   inputMount.clear();
-  if (mode !== "sprint" && (document.hidden || !document.hasFocus() || settingsDialog.open)) {
+  if (SINGLEPLAYER_MODES[mode].pausable && (document.hidden || !document.hasFocus() || settingsDialog.open)) {
     solo.setPaused(true, performance.now());
     if (!settingsDialog.open) pauseDialog.showModal();
   }
@@ -386,7 +386,7 @@ async function abandonSolo(): Promise<boolean> {
   holdExit.cancel();
   if (!solo?.active) return true;
   const wasPaused = solo.paused;
-  if (solo.mode !== "sprint") solo.setPaused(true, performance.now());
+  if (SINGLEPLAYER_MODES[solo.mode].pausable) solo.setPaused(true, performance.now());
   else releaseSoloControls();
   syncZenMusic();
   inputMount.clear();
@@ -400,7 +400,7 @@ async function abandonSolo(): Promise<boolean> {
   abandonDialog.showModal();
   volumeOverlay.hide();
   if (!await choice) {
-    if (!wasPaused && solo.mode !== "sprint") solo.setPaused(false, performance.now());
+    if (!wasPaused && SINGLEPLAYER_MODES[solo.mode].pausable) solo.setPaused(false, performance.now());
     syncZenMusic();
     if (!document.querySelector("dialog[open]")) {
       if (solo.result) document.querySelector<HTMLElement>("#sprint-result-title")!.focus({ preventScroll: true });
@@ -615,7 +615,7 @@ function handleFocusLoss() {
     return;
   }
   if (online) online.session.release();
-  else if (solo?.mode === "sprint") releaseSoloControls();
+  else if (solo && !SINGLEPLAYER_MODES[solo.mode].pausable) releaseSoloControls();
   else pause();
 }
 
@@ -703,7 +703,7 @@ async function watchSprintReplay(): Promise<void> {
   replayBar.hidden = false;
   inputMount.clear();
   lastFrameAt = null;
-  status.textContent = `40 lines, ${next.outcome === "complete" ? "completed attempt" : "topped out attempt"}`;
+  status.textContent = `${next.blitz ? "Blitz" : "40 lines"}, ${next.outcome === "complete" ? "completed attempt" : "topped out attempt"}`;
   display = snapshotDisplay(playback.state);
   refreshHud();
   syncPlaybackControls();
@@ -712,8 +712,9 @@ async function watchSprintReplay(): Promise<void> {
 
 function refreshHud() {
   if (!display) return;
-  const sprint = playback !== null || (!online && solo?.mode === "sprint");
   const marathon = !online && !playback && solo?.mode === "marathon" ? solo.marathon : null;
+  const blitz = online ? null : playback ? playback.blitz : solo?.mode === "blitz" ? solo.blitz : null;
+  const sprint = playback ? !blitz : !online && solo?.mode === "sprint";
   const undoCount = solo?.undoCount ?? 0;
   if (!online) {
     touchControls.setUndoCount(!playback && solo?.mode === "zen" ? (display.starting ? 0 : undoCount) : null);
@@ -739,17 +740,30 @@ function refreshHud() {
       }
     }
   }
-  setHidden(sprintClock, !sprint && !marathon);
-  setText(clockLabel, marathon ? "Time" : "Sprint");
-  setText(elapsedTime, formatTime(playback ? playback.elapsedMs : solo?.elapsedMs ?? 0));
+  setHidden(sprintClock, !sprint && !marathon && !blitz);
+  setText(clockLabel, marathon || blitz ? "Time" : "Sprint");
+  setText(elapsedTime, formatTime(blitz ? blitz.remainingMs : playback ? playback.elapsedMs : solo?.elapsedMs ?? 0));
   renderStats(display, sprint, !!online && phonePortrait.matches);
-  const showStatus = playback === null && (display.zen || ((sprint || marathon !== null) && !solo?.started));
+  const showStatus = playback === null && (display.zen || ((sprint || marathon !== null || blitz !== null) && !solo?.started));
   setHidden(zenStatus, !showStatus);
   setText(zenStatus, online ? "Ctrl+Z to undo. Restart resets your board."
     : sprint ? "Make your first move to start the clock."
-    : marathon ? "Make your first move to begin."
+    : marathon || blitz ? "Make your first move to begin."
     : "Ctrl+Z to undo");
-  setHidden(marathonHud, !marathon);
+  setHidden(marathonHud, !marathon && !blitz);
+  const hudLabel = blitz ? "Blitz status" : "Marathon+ status";
+  if ((marathon || blitz) && marathonHud.getAttribute("aria-label") !== hudLabel) {
+    marathonHud.setAttribute("aria-label", hudLabel);
+    setText(document.querySelector("#marathon-level-label")!, blitz ? "Score" : "Points");
+    setText(document.querySelector("#marathon-stage-label")!, blitz ? "Level" : "Stage");
+    setHidden(document.querySelector<HTMLElement>("#marathon-gravity-wrap")!, !!blitz);
+  }
+  if (blitz) {
+    setText(marathonLevelEl, blitz.score.toLocaleString("en-US"));
+    setText(marathonStageEl, String(blitz.level));
+    setHidden(marathonFrostWrap, true);
+    setHidden(marathonIceWrap, true);
+  }
   if (marathon) {
     setText(marathonLevelEl, String(marathon.level));
     setText(marathonStageEl, String(marathon.stage));
@@ -769,15 +783,35 @@ function refreshHud() {
     volumeOverlay.hide();
     const result = solo.result;
     const m = result.marathon;
-    setText(document.querySelector("#result-time")!, `${m ? "Time " : ""}${formatTime(result.elapsedMs)}`);
+    const b = result.blitz;
+    setText(document.querySelector("#result-time")!, `${m || b ? "Time " : ""}${formatTime(result.elapsedMs)}`);
     setText(document.querySelector("#result-grade")!, m ? `Grade ${m.grade}` : "");
-    setHidden(document.querySelector<HTMLElement>("#marathon-result-score")!, !m);
-    setHidden(document.querySelector<HTMLElement>("#sprint-outcome")!, !!m);
+    setHidden(document.querySelector<HTMLElement>("#marathon-result-score")!, !m && !b);
+    setHidden(document.querySelector<HTMLElement>("#sprint-outcome")!, !!m || (!!b && result.outcome === "complete"));
+    setText(document.querySelector("#result-points-label")!, b ? "Score" : "Points");
+    setText(document.querySelector("#result-stage-label")!, b ? "Level" : "Stage");
     setText(document.querySelector("#result-finesse")!, `Finesse ${finesseSummary(result.finesse)}`);
     setHidden(document.querySelector<HTMLElement>("#marathon-result-stats")!, !m);
-    setHidden(document.querySelector<HTMLElement>("#sprint-result-stats")!, !!m);
+    setHidden(document.querySelector<HTMLElement>("#blitz-result-stats")!, !b);
+    setHidden(document.querySelector<HTMLElement>("#sprint-result-stats")!, !!m || !!b);
     setHidden(watchReplayButton, !!m);
-    if (m) {
+    if (b) {
+      const { lines, pieces } = result.stats;
+      const seconds = result.elapsedMs / 1000;
+      setText(resultModeLabel, "Blitz");
+      setText(document.querySelector("#sprint-outcome")!, "Topped out");
+      setText(document.querySelector("#result-points")!, b.score.toLocaleString("en-US"));
+      setText(document.querySelector("#result-stage")!, String(b.level));
+      setText(document.querySelector("#result-blitz-lines")!, String(lines));
+      setText(document.querySelector("#result-blitz-lpm")!, seconds > 0 ? (lines * 60 / seconds).toFixed(2) : "N/A");
+      setText(document.querySelector("#result-blitz-pieces")!, String(pieces));
+      setText(document.querySelector("#result-blitz-pps")!, seconds > 0 ? (pieces / seconds).toFixed(2) : "N/A");
+      setText(document.querySelector("#result-blitz-spp")!, pieces > 0 ? (b.score / pieces).toFixed(2) : "N/A");
+      setText(document.querySelector("#result-blitz-t-spins")!, String(b.tSpins));
+      setText(document.querySelector("#result-blitz-max-combo")!, String(b.maxCombo));
+      setText(document.querySelector("#result-blitz-max-b2b")!, String(b.maxB2b));
+      setText(document.querySelector("#result-blitz-all-clears")!, String(b.allClears));
+    } else if (m) {
       setText(resultModeLabel, "Marathon+");
       setText(document.querySelector("#result-points")!, String(m.level));
       setText(document.querySelector("#result-stage")!, String(m.stage));

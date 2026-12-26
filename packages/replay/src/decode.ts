@@ -1,8 +1,10 @@
-import { FRAME_MS, GAME_STATE_VERSION, LEAGUE_LOCK, RULES_VERSION, type ClearStats, type FinesseStats } from "@42tris/core";
+import { BLITZ_TIME_MS, FRAME_MS, GAME_STATE_VERSION, LEAGUE_LOCK, RULES_VERSION, type ClearStats, type FinesseStats } from "@42tris/core";
 import { GARBAGE_PROFILE, MATCH_VERSION } from "@42tris/match";
 import { canonicalJson, sha256 } from "./canonical";
 import { ReplayError } from "./errors";
 import {
+  BLITZ_MODE_ID,
+  BLITZ_MODE_VERSION,
   CURRENT_REPLAY_VERSIONS,
   MATCH_MODE_ID,
   MATCH_MODE_VERSION,
@@ -28,6 +30,8 @@ import {
   type SoloReplay,
   type SoloReplayEnd,
   type SoloReplayMode,
+  type BlitzReplay,
+  type BlitzReplaySummary,
   type SprintReplay,
   type SprintReplaySummary,
   type UnsignedMatchReplay,
@@ -176,6 +180,14 @@ function copySoloMode(value: unknown): SoloReplayMode {
     integer(value.config.target, 1);
     if (value.config.target !== SPRINT_TARGET) malformed("Invalid Sprint target");
     return { id: SPRINT_MODE_ID, version: SPRINT_MODE_VERSION, config: { target: SPRINT_TARGET } };
+  }
+  if (value.id === BLITZ_MODE_ID) {
+    integer(value.version, 0);
+    if (value.version !== BLITZ_MODE_VERSION) unsupported("Unsupported blitz mode version");
+    object(value.config, ["timeMs"]);
+    integer(value.config.timeMs, 1);
+    if (value.config.timeMs !== BLITZ_TIME_MS) malformed("Invalid Blitz time limit");
+    return { id: BLITZ_MODE_ID, version: BLITZ_MODE_VERSION, config: { timeMs: BLITZ_TIME_MS } };
   }
   return unsupported("Unsupported solo mode");
 }
@@ -464,6 +476,14 @@ function copySprintSummary(value: unknown, limits: ReplayLimits): SprintReplaySu
   return { outcome: value.outcome, elapsedMs: value.elapsedMs, stats, finesse, topOut: value.topOut };
 }
 
+function copyBlitzSummary(value: unknown, limits: ReplayLimits): BlitzReplaySummary {
+  object(value, ["outcome", "elapsedMs", "stats", "finesse", "topOut", "score", "level"]);
+  const { score, level, ...sprint } = value;
+  integer(score, 0);
+  integer(level, 1);
+  return { ...copySprintSummary(sprint, limits), score, level };
+}
+
 function copyMatchEnd(
   value: unknown,
   records: readonly MatchRecord[],
@@ -555,15 +575,21 @@ function decodeWithLimits(input: unknown, limits: ReplayLimits): Replay {
   if (input.kind === "solo") {
     const initial = copySoloInitial(input.initial);
     const mode = copySoloMode(input.mode);
-    if (mode.id === SPRINT_MODE_ID) {
+    const timed = mode.id === SPRINT_MODE_ID || mode.id === BLITZ_MODE_ID;
+    if (timed) {
       try {
-        validateSprintInitial(initial);
+        validateSprintInitial(initial, mode.id === BLITZ_MODE_ID ? "blitz" : "sprint");
       } catch {
-        malformed("Invalid Sprint initial state");
+        malformed(mode.id === BLITZ_MODE_ID ? "Invalid Blitz initial state" : "Invalid Sprint initial state");
       }
     }
-    const { records, lastAt } = copySoloRecords(input.records, limits, mode.id === SPRINT_MODE_ID);
+    const { records, lastAt } = copySoloRecords(input.records, limits, timed);
     const end = copySoloEnd(input.end, records, lastAt, limits);
+    if (mode.id === BLITZ_MODE_ID) {
+      const summary = copyBlitzSummary(input.summary, limits);
+      const replay: BlitzReplay = { versions, id: input.id, kind: "solo", mode, initial, records, end, summary, integrity };
+      return replay;
+    }
     if (mode.id === SPRINT_MODE_ID) {
       const summary = copySprintSummary(input.summary, limits);
       const replay: SprintReplay = { versions, id: input.id, kind: "solo", mode, initial, records, end, summary, integrity };

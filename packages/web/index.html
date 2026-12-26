@@ -746,15 +746,19 @@
       #marathon-result-score { font-size: 14px; font-weight: normal; }
       #marathon-result-score strong { display: block; font-size: clamp(30px, 9vw, 44px); color: var(--ui-accent); }
       .result-clock { color: var(--ui-muted); margin: 20px 0; }
-      #result-grade:empty + #result-time { font-size: clamp(24px, 7vw, 40px); color: var(--ui-accent); }
+      .result-panel:has(#blitz-result-stats:not([hidden])) :is(h2, .result-clock) { text-align: center; }
+      .result-panel:has(#blitz-result-stats:not([hidden])) #marathon-result-score {
+        grid-template-columns: auto auto; column-gap: clamp(24px, 6vw, 48px);
+      }
+      .result-panel:has(#marathon-result-score[hidden]) #result-time { font-size: clamp(24px, 7vw, 40px); color: var(--ui-accent); }
       #result-grade:empty { display: none; }
-      #marathon-result-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18ch), 1fr)); gap: 10px 20px; padding-block: 16px; border-block: 1px solid var(--ui-divider); }
-      #marathon-result-stats div { display: flex; justify-content: space-between; gap: 6px; }
-      #marathon-result-stats dt { color: var(--ui-muted); }
-      #marathon-result-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+      :is(#marathon-result-stats, #blitz-result-stats) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18ch), 1fr)); gap: 10px 20px; padding-block: 16px; border-block: 1px solid var(--ui-divider); }
+      :is(#marathon-result-stats, #blitz-result-stats) div { display: flex; justify-content: space-between; gap: 6px; }
+      :is(#marathon-result-stats, #blitz-result-stats) dt { color: var(--ui-muted); }
+      :is(#marathon-result-stats, #blitz-result-stats) dd { margin: 0; font-variant-numeric: tabular-nums; }
       @container (width < 380px) {
         .result-clock { margin: 12px 0; }
-        #marathon-result-stats { grid-template-columns: 1.1fr 1fr; gap: 6px 12px; padding-block: 10px; font-size: 12px; }
+        :is(#marathon-result-stats, #blitz-result-stats) { grid-template-columns: 1.1fr 1fr; gap: 6px 12px; padding-block: 10px; font-size: 12px; }
         .result-panel .actions { margin-top: 12px; }
       }
       @media (max-width: 480px), (max-height: 650px) {
@@ -1480,8 +1484,8 @@
           <h2 id="sprint-result-title" tabindex="-1">
             <span id="sprint-outcome"></span>
             <span id="marathon-result-score" hidden>
-              <span>Points <strong id="result-points"></strong></span>
-              <span>Stage <strong id="result-stage"></strong></span>
+              <span><span id="result-points-label">Points</span> <strong id="result-points"></strong></span>
+              <span><span id="result-stage-label">Stage</span> <strong id="result-stage"></strong></span>
             </span>
           </h2>
           <p class="result-clock"><span id="result-grade"></span><span id="result-time"></span></p>
@@ -1499,6 +1503,17 @@
             <div><dt>Canceled</dt><dd id="result-canceled"></dd></div>
             <div><dt>Ice shattered</dt><dd id="result-ice-shattered"></dd></div>
             <div><dt>Received</dt><dd id="result-received"></dd></div>
+          </dl>
+          <dl id="blitz-result-stats" hidden>
+            <div><dt>Lines</dt><dd id="result-blitz-lines"></dd></div>
+            <div><dt title="Lines per minute">LPM</dt><dd id="result-blitz-lpm"></dd></div>
+            <div><dt>Pieces</dt><dd id="result-blitz-pieces"></dd></div>
+            <div><dt title="Pieces per second">PPS</dt><dd id="result-blitz-pps"></dd></div>
+            <div><dt title="Score per piece">SPP</dt><dd id="result-blitz-spp"></dd></div>
+            <div><dt>T-spins</dt><dd id="result-blitz-t-spins"></dd></div>
+            <div><dt>Max combo</dt><dd id="result-blitz-max-combo"></dd></div>
+            <div><dt>Max B2B</dt><dd id="result-blitz-max-b2b"></dd></div>
+            <div><dt>All clears</dt><dd id="result-blitz-all-clears"></dd></div>
           </dl>
           <p id="result-finesse" class="hint"></p>
           <div class="actions"><button id="watch-replay-button" disabled>Preparing replay…</button><button id="retry-button" class="primary">Retry</button><button id="result-home-button">Mode selection</button></div>
@@ -1530,9 +1545,9 @@
         <div class="finesse-stat"><dt>Finesse</dt><dd id="finesse-count">N/A</dd></div>
       </dl>
       <dl id="marathon-hud" class="marathon-hud" hidden aria-label="Marathon+ status">
-        <div><dt>Points</dt><dd id="marathon-level">0</dd></div>
-        <div><dt>Stage</dt><dd id="marathon-stage">1</dd></div>
-        <div><dt class="visually-hidden">Gravity</dt><dd><span id="marathon-gravity">0.02</span>G</dd></div>
+        <div><dt id="marathon-level-label">Points</dt><dd id="marathon-level">0</dd></div>
+        <div><dt id="marathon-stage-label">Stage</dt><dd id="marathon-stage">1</dd></div>
+        <div id="marathon-gravity-wrap"><dt class="visually-hidden">Gravity</dt><dd><span id="marathon-gravity">0.02</span>G</dd></div>
         <div id="marathon-frost-wrap" hidden><dt>Frost</dt><dd id="marathon-frost"></dd></div>
         <div id="marathon-ice-wrap" hidden><dt>Ice</dt><dd id="marathon-ice">0</dd></div>
       </dl>

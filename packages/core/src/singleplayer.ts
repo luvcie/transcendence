@@ -1,13 +1,15 @@
 import { DEFAULT_HANDLING, type Handling } from "./handling";
 import { Game, Input, type InputId } from "./game";
 import { finesseAccuracy, type FinesseStats } from "./finesse";
+import { BLITZ_TIME_MS, BlitzEngine, type BlitzHudState, type BlitzResult } from "./blitz";
 import { MarathonPlusEngine, type MarathonHudState, type MarathonReplayState, type MarathonResult } from "./marathon-plus";
 import type { ClearStats } from "./rules";
 
 export const SINGLEPLAYER_MODES = {
-  marathon: { name: "Marathon+", undo: false, target: null, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
-  zen: { name: "Zen", undo: true, target: null, firstInput: false, width: null, readyMs: 250, unlimitedHold: true },
-  sprint: { name: "Sprint 40L", undo: false, target: 40, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
+  marathon: { name: "Marathon+", pausable: true, undo: false, target: null, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
+  zen: { name: "Zen", pausable: true, undo: true, target: null, firstInput: false, width: null, readyMs: 250, unlimitedHold: true },
+  sprint: { name: "Sprint 40L", pausable: false, undo: false, target: 40, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
+  blitz: { name: "Blitz", pausable: false, undo: false, target: null, firstInput: true, width: 10, readyMs: 0, unlimitedHold: false },
 } as const;
 export type SingleplayerMode = keyof typeof SINGLEPLAYER_MODES;
 
@@ -17,6 +19,7 @@ export interface SprintResult {
   readonly stats: Readonly<ClearStats>;
   readonly finesse: Readonly<FinesseStats>;
   readonly marathon?: MarathonResult;
+  readonly blitz?: BlitzResult;
 }
 
 /** Exact deterministic controller state used by replay verification. */
@@ -41,6 +44,7 @@ export class Singleplayer {
   private current: Game;
   private previousZen: Game | null = null;
   private marathonEngine: MarathonPlusEngine | null = null;
+  private blitzEngine: BlitzEngine | null = null;
   private lastWall: number;
   private anchorWall: number;
   private anchorElapsed = 0;
@@ -62,6 +66,7 @@ export class Singleplayer {
 
   get game(): Game { return this.current; }
   get marathon(): MarathonHudState | null { return this.marathonEngine?.hud() ?? null; }
+  get blitz(): BlitzHudState | null { return this.blitzEngine?.hud(this.elapsedMs) ?? null; }
   get elapsedMs(): number { return this.result?.elapsedMs ?? this.elapsed; }
   get started(): boolean { return this.running; }
   get undoCount(): number { return this.game.undoCount || this.previousZen?.undoCount || 0; }
@@ -89,6 +94,7 @@ export class Singleplayer {
         stats: { ...result.stats },
         finesse: { ...result.finesse },
         ...(result.marathon ? { marathon: result.marathon } : {}),
+        ...(result.blitz ? { blitz: result.blitz } : {}),
       },
       undoCount: this.undoCount,
     };
@@ -101,6 +107,11 @@ export class Singleplayer {
       return this.marathonEngine.game;
     }
     this.marathonEngine = null;
+    if (this.mode === "blitz") {
+      this.blitzEngine = new BlitzEngine(this.seed, this.handling);
+      this.blitzEngine.game.tick(this.elapsed);
+      return this.blitzEngine.game;
+    }
     const { readyMs, undo, unlimitedHold } = SINGLEPLAYER_MODES[this.mode];
     const game = new Game(this.seed, 500, 5, this.handling, readyMs, null, undefined, width, { unlimitedHold });
     game.setZen(undo);
@@ -119,19 +130,23 @@ export class Singleplayer {
   tick(now: number): void {
     const target = this.advanceClock(now);
     if (this.paused || this.result || !this.running) return;
+    // blitz plays everything due at the limit, then ends
+    const until = this.blitzEngine ? Math.min(target, BLITZ_TIME_MS) : target;
     // Inspect each canonical deadline so a coarse render tick cannot play beyond a terminal lock or frame event.
     for (;;) {
       const gameNext = this.game.nextStepAt;
       const marathonNext = this.marathonEngine?.nextFrameAtMs ?? Infinity;
       const at = Math.min(gameNext, marathonNext);
-      if (at > target || !Number.isFinite(at)) break;
+      if (at > until || !Number.isFinite(at)) break;
       this.game.tick(at);
       if (marathonNext <= gameNext) this.marathonEngine!.stepFrame(at);
       if (this.inspect(at)) return;
     }
-    this.game.tick(target);
-    this.elapsed = target;
-    this.inspect(target);
+    this.game.tick(until);
+    this.elapsed = until;
+    if (this.inspect(until) || until < BLITZ_TIME_MS || !this.blitzEngine) return;
+    this.result = Object.freeze({ outcome: "complete", elapsedMs: until, stats: Object.freeze({ ...this.game.stats }),
+      finesse: Object.freeze({ ...this.game.finesse }), blitz: this.blitzEngine.result() });
   }
 
   apply(input: InputId, now: number): void {
@@ -149,7 +164,10 @@ export class Singleplayer {
 
   private inspect(at: number): boolean {
     const events = this.game.drainEvents();
-    if (events.some(event => event.type === "lock")) this.previousZen = null;
+    if (events.some(event => event.type === "lock")) {
+      this.previousZen = null;
+      this.blitzEngine?.syncGravity();
+    }
     const target = SINGLEPLAYER_MODES[this.mode].target;
     const winning = target === null ? undefined : events.find(event => event.type === "lock" && event.stats.lines >= target);
     if (winning || this.game.topOut) {
@@ -164,9 +182,10 @@ export class Singleplayer {
         });
         return true;
       }
-      if (target !== null) {
+      if (target !== null || this.blitzEngine) {
         this.result = Object.freeze({ outcome: winning ? "complete" : "failed", elapsedMs: this.elapsed,
-          stats: Object.freeze({ ...this.game.stats }), finesse: Object.freeze({ ...this.game.finesse }) });
+          stats: Object.freeze({ ...this.game.stats }), finesse: Object.freeze({ ...this.game.finesse }),
+          ...(this.blitzEngine ? { blitz: this.blitzEngine.result() } : {}) });
         return true;
       }
       // Keep the topped-out board's history until the new board has its own placement to undo.
@@ -182,7 +201,7 @@ export class Singleplayer {
 
   setPaused(paused: boolean, now: number): void {
     this.tick(now);
-    if (this.mode === "sprint") return;
+    if (!SINGLEPLAYER_MODES[this.mode].pausable) return;
     if (this.result || paused === this.paused) return;
     this.paused = paused;
     this.anchorElapsed = this.elapsed;

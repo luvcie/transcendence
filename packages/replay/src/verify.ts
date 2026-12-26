@@ -1,21 +1,24 @@
-import { FRAME_MS, LEAGUE_LOCK, type ClearStats, type FinesseStats, type GameState, type SingleplayerReplayState, type SprintResult } from "@42tris/core";
+import { BLITZ_TIME_MS, FRAME_MS, LEAGUE_LOCK, type ClearStats, type FinesseStats, type GameState, type SingleplayerReplayState, type SprintResult } from "@42tris/core";
 import { GARBAGE_PROFILE, MATCH_VERSION, type MatchEvent, type MatchState } from "@42tris/match";
 import { computeFinalStateDigest } from "./decode";
 import { ReplayError } from "./errors";
 import {
+  BLITZ_MODE_ID,
   SPRINT_MODE_ID,
   type MatchReplay,
   type MatchRoundReason,
   type MatchSummaryReason,
   type Replay,
   type SoloReplay,
+  type BlitzReplay,
   type SprintReplay,
+  type TimedReplay,
 } from "./format";
 import { MatchDriver, type MatchInitial } from "./match-driver";
-import { SPRINT_TARGET, SprintDriver } from "./sprint-driver";
+import { SPRINT_TARGET, SprintDriver, type TimedMode } from "./sprint-driver";
 
 export interface SprintExecutionVerification {
-  readonly replay: SprintReplay;
+  readonly replay: TimedReplay;
   readonly state: GameState;
   readonly modeState: SingleplayerReplayState;
   readonly result: SprintResult;
@@ -62,6 +65,19 @@ export function isSprintReplay(replay: Replay): replay is SprintReplay {
   return replay.kind === "solo" && replay.mode.id === SPRINT_MODE_ID;
 }
 
+export function isBlitzReplay(replay: Replay): replay is BlitzReplay {
+  return replay.kind === "solo" && replay.mode.id === BLITZ_MODE_ID;
+}
+
+/** Sprint or Blitz: both replay through the same timed controller. */
+export function isTimedReplay(replay: Replay): replay is TimedReplay {
+  return isSprintReplay(replay) || isBlitzReplay(replay);
+}
+
+export function timedModeOf(replay: TimedReplay): TimedMode {
+  return isBlitzReplay(replay) ? "blitz" : "sprint";
+}
+
 export function isMatchReplay(replay: Replay): replay is MatchReplay {
   return replay.kind === "match";
 }
@@ -72,9 +88,9 @@ export function isMatchReplay(replay: Replay): replay is MatchReplay {
  * verification object.
  */
 export async function verifySprintReplayExecution(replay: SoloReplay): Promise<SprintExecutionVerification> {
-  if (!isSprintReplay(replay)) throw new ReplayError("unsupported", "Only Sprint replay execution is supported");
+  if (!isTimedReplay(replay)) throw new ReplayError("unsupported", "Only Sprint and Blitz replay execution is supported");
 
-  const driver = new SprintDriver(replay.initial);
+  const driver = new SprintDriver(replay.initial, timedModeOf(replay));
   try {
     for (const record of replay.records) driver.apply(record);
   } catch (error) {
@@ -97,7 +113,14 @@ export async function verifySprintReplayExecution(replay: SoloReplay): Promise<S
   if (summary.topOut !== state.state.topOut) mismatch("Sprint top-out mismatch");
   if (state.state.observedNow !== result.elapsedMs) mismatch("Sprint terminal observation mismatch");
 
-  if (result.outcome === "complete") {
+  if (isBlitzReplay(replay)) {
+    if (replay.summary.score !== result.blitz?.score || replay.summary.level !== result.blitz?.level) mismatch("Blitz score mismatch");
+    if (result.outcome === "complete") {
+      if (replay.end.status !== "complete" || replay.end.reason !== "time" || result.elapsedMs !== BLITZ_TIME_MS
+        || state.state.topOut) mismatch("Blitz end mismatch");
+    } else if (replay.end.status !== "stopped" || replay.end.reason !== "top-out" || !state.state.topOut
+      || result.elapsedMs > BLITZ_TIME_MS) mismatch("Blitz end mismatch");
+  } else if (result.outcome === "complete") {
     if (replay.end.status !== "complete") mismatch("Completed Sprint requires complete replay status");
     if (result.stats.lines < SPRINT_TARGET) mismatch("Completed Sprint did not clear enough lines");
     const winning = state.lastResult;
@@ -279,7 +302,7 @@ export async function verifyMatchReplayExecution(replay: MatchReplay): Promise<M
 export async function verifyReplayExecution(
   replay: Replay,
 ): Promise<SprintExecutionVerification | MatchExecutionVerification> {
-  if (isSprintReplay(replay)) return verifySprintReplayExecution(replay);
+  if (isTimedReplay(replay)) return verifySprintReplayExecution(replay);
   if (isMatchReplay(replay)) return verifyMatchReplayExecution(replay);
-  throw new ReplayError("unsupported", "Only Sprint and competitive Match replay execution is supported");
+  throw new ReplayError("unsupported", "Only Sprint, Blitz and competitive Match replay execution is supported");
 }

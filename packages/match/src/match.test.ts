@@ -36,6 +36,15 @@ test("held movement at frame 99 round-trips a pending core frame boundary", () =
   expect(restored.saveState()).toEqual(match.saveState());
 });
 
+test("match checkpoints reject Blitz scoring in both modes", () => {
+  for (const mode of ["competitive", "practice"] as const) {
+    const state = new Match({ ...options, mode }).saveState();
+    state.players[0].game.config.blitz = true;
+    state.players[0].game.state.dropScore = 0;
+    expect(() => Match.fromState(state)).toThrow(RangeError);
+  }
+});
+
 test("match checkpoints reject the unlimited hold option in both modes", () => {
   for (const mode of ["competitive", "practice"] as const) {
     const state = new Match({ ...options, mode }).saveState();

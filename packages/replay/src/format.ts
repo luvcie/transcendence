@@ -1,4 +1,4 @@
-import { GAME_STATE_VERSION, LEAGUE_LOCK, RULES_VERSION, type ClearStats, type FinesseStats } from "@42tris/core";
+import { BLITZ_TIME_MS, GAME_STATE_VERSION, LEAGUE_LOCK, RULES_VERSION, type ClearStats, type FinesseStats } from "@42tris/core";
 import { GARBAGE_PROFILE, MATCH_VERSION } from "@42tris/match";
 import type { MatchInitial, MatchRecord } from "./match-driver";
 import type { SoloInitial, SoloRecord } from "./solo-driver";
@@ -10,6 +10,8 @@ export const SOLO_MODE_ID = "42tris-local" as const;
 export const SOLO_MODE_VERSION = 1 as const;
 export const SPRINT_MODE_ID = "42tris-sprint" as const;
 export const SPRINT_MODE_VERSION = 1 as const;
+export const BLITZ_MODE_ID = "42tris-blitz" as const;
+export const BLITZ_MODE_VERSION = 1 as const;
 export const MATCH_MODE_ID = "42tris-competitive" as const;
 export const MATCH_MODE_VERSION = 1 as const;
 export const MAX_TIMESTAMP_MS = Number.MAX_SAFE_INTEGER;
@@ -60,6 +62,10 @@ export interface SprintModeConfig {
   target: typeof SPRINT_TARGET;
 }
 
+export interface BlitzModeConfig {
+  timeMs: typeof BLITZ_TIME_MS;
+}
+
 export interface MatchModeConfig {
   attacksEnabled: true;
   lockProfile: typeof LEAGUE_LOCK;
@@ -67,7 +73,8 @@ export interface MatchModeConfig {
 
 export type LocalSoloReplayMode = ReplayMode<typeof SOLO_MODE_ID, typeof SOLO_MODE_VERSION, SoloModeConfig>;
 export type SprintSoloReplayMode = ReplayMode<typeof SPRINT_MODE_ID, typeof SPRINT_MODE_VERSION, SprintModeConfig>;
-export type SoloReplayMode = LocalSoloReplayMode | SprintSoloReplayMode;
+export type BlitzSoloReplayMode = ReplayMode<typeof BLITZ_MODE_ID, typeof BLITZ_MODE_VERSION, BlitzModeConfig>;
+export type SoloReplayMode = LocalSoloReplayMode | SprintSoloReplayMode | BlitzSoloReplayMode;
 export type MatchReplayMode = ReplayMode<typeof MATCH_MODE_ID, typeof MATCH_MODE_VERSION, MatchModeConfig>;
 
 export interface LocalReplaySummary {
@@ -83,7 +90,12 @@ export interface SprintReplaySummary {
   topOut: boolean;
 }
 
-export type SoloReplaySummary = LocalReplaySummary | SprintReplaySummary;
+export interface BlitzReplaySummary extends SprintReplaySummary {
+  score: number;
+  level: number;
+}
+
+export type SoloReplaySummary = LocalReplaySummary | SprintReplaySummary | BlitzReplaySummary;
 
 export interface SoloReplayEnd {
   atMs: number;
@@ -132,12 +144,16 @@ interface ReplayBase<Kind extends "solo" | "match", Mode, Initial, Record, Summa
 
 export interface LocalSoloReplay extends ReplayBase<"solo", LocalSoloReplayMode, SoloInitial, SoloRecord, LocalReplaySummary, SoloReplayEnd> {}
 export interface SprintReplay extends ReplayBase<"solo", SprintSoloReplayMode, SoloInitial, SoloRecord, SprintReplaySummary, SoloReplayEnd> {}
+export interface BlitzReplay extends ReplayBase<"solo", BlitzSoloReplayMode, SoloInitial, SoloRecord, BlitzReplaySummary, SoloReplayEnd> {}
 export interface MatchReplay extends ReplayBase<"match", MatchReplayMode, MatchInitial, MatchRecord, MatchReplaySummary, MatchReplayEnd> {}
 
-export type SoloReplay = LocalSoloReplay | SprintReplay;
+/** Replays driven by the timed Singleplayer controller and its recorder. */
+export type TimedReplay = SprintReplay | BlitzReplay;
+export type SoloReplay = LocalSoloReplay | TimedReplay;
 export type Replay = SoloReplay | MatchReplay;
 export type UnsignedLocalSoloReplay = Omit<LocalSoloReplay, "integrity">;
 export type UnsignedSprintReplay = Omit<SprintReplay, "integrity">;
-export type UnsignedSoloReplay = UnsignedLocalSoloReplay | UnsignedSprintReplay;
+export type UnsignedBlitzReplay = Omit<BlitzReplay, "integrity">;
+export type UnsignedSoloReplay = UnsignedLocalSoloReplay | UnsignedSprintReplay | UnsignedBlitzReplay;
 export type UnsignedMatchReplay = Omit<MatchReplay, "integrity">;
 export type UnsignedReplay = UnsignedSoloReplay | UnsignedMatchReplay;

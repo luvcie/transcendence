@@ -1,4 +1,4 @@
-import { SprintDriver, type MatchPlayback, type SoloRecord, type SprintReplay } from "@42tris/replay";
+import { SprintDriver, timedModeOf, type MatchPlayback, type SoloRecord, type TimedReplay } from "@42tris/replay";
 import { FRAME_MS, type PieceId } from "@42tris/core";
 import { GameSounds } from "./game-sounds";
 import { snapshotDisplay } from "./game-display";
@@ -22,8 +22,8 @@ class SprintSounds {
   private audible = false;
   private started = false;
   private readonly initialPiece: PieceId;
-  constructor(private replay: SprintReplay, output: ReplaySoundOutput, position: number, beginning: boolean) {
-    this.driver = new SprintDriver(replay.initial);
+  constructor(private replay: TimedReplay, output: ReplaySoundOutput, position: number, beginning: boolean) {
+    this.driver = new SprintDriver(replay.initial, timedModeOf(replay));
     this.sounds = new GameSounds(output.pack, clips => { if (this.audible) output.play(clips); });
     this.driver.apply(replay.records[0]!);
     this.cursor = 1;

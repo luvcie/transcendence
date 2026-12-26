@@ -1,6 +1,9 @@
 import {
+  LEAGUE_LOCK,
   PRACTICE_LOCK,
   Singleplayer,
+  blitzGravityMs,
+  type BlitzHudState,
   type GameState,
   type SingleplayerReplayState,
   type SprintResult,
@@ -19,13 +22,31 @@ export const SPRINT_PREVIEW_COUNT = 5;
 export const SPRINT_READY_MS = 0;
 export const SPRINT_TARGET = 40;
 
-export function validateSprintInitial(value: unknown): asserts value is SoloInitial {
+/** Singleplayer modes recorded through the Sprint recorder: no pause, one attempt clock. */
+export type TimedMode = "sprint" | "blitz";
+
+/** Fixed initial settings of a timed mode; only seed and handling vary. */
+export function timedInitial(mode: TimedMode, seed: number, handling: SoloInitial["handling"]): SoloInitial {
+  return {
+    seed,
+    gravityMs: mode === "blitz" ? blitzGravityMs(1) : SPRINT_GRAVITY_MS,
+    previewCount: SPRINT_PREVIEW_COUNT,
+    handling: { ...handling },
+    readyMs: SPRINT_READY_MS,
+    lockProfile: mode === "blitz" ? LEAGUE_LOCK : PRACTICE_LOCK,
+    width: SPRINT_WIDTH,
+    zen: false,
+  };
+}
+
+export function validateSprintInitial(value: unknown, mode: TimedMode = "sprint"): asserts value is SoloInitial {
   validateSoloInitial(value);
-  if (value.width !== SPRINT_WIDTH) throw new RangeError("Sprint requires ten columns");
-  if (value.gravityMs !== SPRINT_GRAVITY_MS) throw new RangeError("Invalid Sprint gravity");
-  if (value.previewCount !== SPRINT_PREVIEW_COUNT) throw new RangeError("Invalid Sprint preview count");
-  if (value.readyMs !== SPRINT_READY_MS) throw new RangeError("Invalid Sprint opening delay");
-  if (value.lockProfile !== PRACTICE_LOCK) throw new RangeError("Invalid Sprint lock profile");
+  const expected = timedInitial(mode, value.seed, value.handling);
+  if (value.width !== expected.width) throw new RangeError("Sprint requires ten columns");
+  if (value.gravityMs !== expected.gravityMs) throw new RangeError("Invalid Sprint gravity");
+  if (value.previewCount !== expected.previewCount) throw new RangeError("Invalid Sprint preview count");
+  if (value.readyMs !== expected.readyMs) throw new RangeError("Invalid Sprint opening delay");
+  if (value.lockProfile !== expected.lockProfile) throw new RangeError("Invalid Sprint lock profile");
 }
 
 /**
@@ -41,14 +62,15 @@ export class SprintDriver {
   private cursor = 0;
   private terminal = false;
 
-  constructor(initial: SoloInitial) {
-    validateSprintInitial(initial);
+  constructor(initial: SoloInitial, readonly mode: TimedMode = "sprint") {
+    validateSprintInitial(initial, mode);
     this.initial = { ...initial, handling: { ...initial.handling } };
   }
 
   get afterSeq(): number { return this.cursor - 1; }
   get started(): boolean { return this.controller !== null; }
   get result(): SprintResult | null { return this.controller?.result ?? null; }
+  get blitz(): BlitzHudState | null { return this.controller?.blitz ?? null; }
 
   get state(): GameState {
     if (!this.controller) throw new Error("Sprint has not started");
@@ -69,7 +91,7 @@ export class SprintDriver {
     if (this.start === null) {
       if (op.type !== "tick") throw new RangeError("First operation must be a tick");
       this.start = op.atMs;
-      this.controller = new Singleplayer("sprint", this.initial.seed, op.atMs,
+      this.controller = new Singleplayer(this.mode, this.initial.seed, op.atMs,
         this.initial.handling, this.initial.width);
     }
 
