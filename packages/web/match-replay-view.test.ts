@@ -218,6 +218,12 @@ test("layout fits available width for 2–8 players at narrow and wide sizes", (
   expect(matchReplayLayout(8, 1200, 10).columns).toBe(4);
 });
 
+test("replay cards use the available width or height across all rows", () => {
+  expect(matchReplayLayout(2, 1824, 10, 1600).cardWidth).toBe(900);
+  expect(matchReplayLayout(2, 1824, 10, 784).cardWidth).toBe(624);
+  expect(matchReplayLayout(8, 1824, 12, 872).cardWidth).toBe(354);
+});
+
 test("observes host resizing and disconnects observer and window listener on disposal", () => {
   const document = new FakeDocument();
   let callback!: () => void;
@@ -232,13 +238,15 @@ test("observes host resizing and disconnects observer and window listener on dis
   Object.assign(document, { defaultView: window });
   const add = spyOn(window, "addEventListener");
   const remove = spyOn(window, "removeEventListener");
-  document.root.width = 1200;
+  const root = Object.assign(document.root, { width: 1200, clientHeight: 1000 });
   const view = mountMatchReplay(document.root as unknown as HTMLElement);
   const state = new Match({ players: ["a", "b", "c"], seed: 123 }).saveState();
   view.render(state);
   const grid = document.root.children[0].children[1];
   expect(observed).toBe(document.root);
   expect(grid.getAttribute("style")).toContain("repeat(3,");
+  root.clientHeight = 340; callback();
+  expect(grid.getAttribute("style")).toContain("minmax(0, 244px)");
   document.root.width = 350; callback();
   expect(grid.getAttribute("style")).toContain("repeat(1,");
   document.root.width = 900; window.dispatchEvent(new Event("resize"));

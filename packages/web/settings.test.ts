@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { setupDisplayToggle, setupSurgeIcon, setupTouchDisplaySettings } from "./src/settings";
+import { setupBoardZoomSettings, setupDisplayToggle, setupSurgeIcon, setupTouchDisplaySettings } from "./src/settings";
 import { FakeDocument } from "./test-dom";
 
 async function withSettings(run: (setup: () => FakeDocument, storage: Map<string, string>) => void | Promise<void>) {
@@ -61,6 +61,39 @@ test("touch restart symbol defaults to R, applies on change, and survives setup 
     setupTouchDisplaySettings(pointer);
     expect(reloaded.querySelector("#restart-symbol").value).toBe("arrow");
     expect(reloaded.root.dataset.restartSymbol).toBe("arrow");
+  });
+});
+
+test("board zoom defaults to 100%, sets --board-zoom from the slider or typed percent, and persists", () => {
+  return withSettings((setup, storage) => {
+    const mount = () => {
+      const document = setup();
+      const style = new Map<string, string>();
+      Object.assign(document.root, { style: { setProperty: (name: string, value: string) => style.set(name, value) } });
+      for (const id of ["#board-zoom", "#board-zoom-value"]) Object.assign(document.querySelector(id), { validity: { valid: true } });
+      setupBoardZoomSettings();
+      return { document, style };
+    };
+    const { document, style } = mount();
+    const slider = document.querySelector("#board-zoom");
+    const number = document.querySelector("#board-zoom-value");
+    expect(number.value).toBe("100");
+    expect(style.get("--board-zoom")).toBe("1");
+
+    Object.assign(slider, { value: "125", valueAsNumber: 125 }).dispatchEvent(new Event("input"));
+    expect(style.get("--board-zoom")).toBe("1.25");
+    expect(number.value).toBe("125");
+    Object.assign(number, { value: "87", valueAsNumber: 87 }).dispatchEvent(new Event("input"));
+    expect(style.get("--board-zoom")).toBe("0.87");
+    expect(slider.value).toBe("87");
+    expect(storage.get("42tris.boardZoom")).toBe("87");
+
+    const reloaded = mount();
+    expect(reloaded.document.querySelector("#board-zoom-value").value).toBe("87");
+    expect(reloaded.style.get("--board-zoom")).toBe("0.87");
+
+    storage.set("42tris.boardZoom", "900");
+    expect(mount().style.get("--board-zoom")).toBe("1");
   });
 });
 

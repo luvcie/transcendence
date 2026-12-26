@@ -211,7 +211,7 @@ test.each([2, 3, 4, 8])("match layout and garbage use the authoritative roster w
   expect(h.document.querySelector("main").attributes.get("data-layout")).toBe(count === 2 ? "duel" : "group");
   const opponents = h.document.querySelector("[data-opponents]");
   expect(opponents.children).toHaveLength(count - 1);
-  expect(opponents.attributes.get("style")).toBe(`--opponent-columns: ${Math.min(4, count - 1)}`);
+  expect(opponents.attributes.get("style")).toBe(`--opponent-columns: ${Math.min(4, count - 1)}; --opponent-rows: ${Math.ceil((count - 1) / 4)}`);
   expect(h.document.querySelector("[data-local-meter]").attributes.get("aria-valuenow")).toBe("7");
   expect(opponents.children[0].children[0].children[1].children[0].attributes.get("aria-valuenow")).toBe("13");
   h.view.destroy();
@@ -264,6 +264,18 @@ test.each(["preparing", "countdown", "playing", "paused", "roundResult", "setRes
     h.view.destroy();
   },
 );
+
+test.each([
+  ["competitive", "preparing", true], ["competitive", "countdown", true], ["competitive", "playing", true],
+  ["competitive", "paused", false], ["competitive", "roundResult", false], ["competitive", "setResult", false],
+  ["practice", "playing", false],
+] as const)("%s %s marks the room bar live only while a round runs", (mode, phase, live) => {
+  const h = harness();
+  h.session.receive({ ...h.cp, room: { ...h.cp.room, phase, options: { ...h.cp.room.options, mode }, startsAt: phase === "countdown" ? 3000 : null } });
+  h.view.update();
+  expect(h.document.querySelector(".room-bar").getAttribute("data-live")).toBe(live ? "" : null);
+  h.view.destroy();
+});
 
 test("round and set results retain scores and only rematches offer readiness", () => {
   const h = harness();

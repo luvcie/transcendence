@@ -1,3 +1,4 @@
+import { mockMusic } from "./mock-music";
 import { expect, test, type Page } from "@playwright/test";
 import { PNG } from "pngjs";
 
@@ -31,26 +32,7 @@ async function startSolo(page: Page, mode: "Sprint 40L" | "Zen") {
 }
 
 test("the desktop music case keeps the HUD and volume bars clear while YouTube plays in the background", async ({ page }) => {
-  await page.addInitScript(() => {
-    class Player {
-      frame = document.createElement("iframe");
-      constructor(slot: HTMLElement, options: { width: number; height: number; events: { onReady(): void } }) {
-        this.frame.width = String(options.width);
-        this.frame.height = String(options.height);
-        slot.replaceWith(this.frame);
-        queueMicrotask(() => options.events.onReady());
-      }
-      getIframe() { return this.frame; }
-      playVideo() { this.frame.dataset.playing = "true"; }
-      pauseVideo() { this.frame.dataset.playing = "false"; }
-      setVolume() {}
-      destroy() { this.frame.remove(); }
-    }
-    Object.assign(window, { YT: { Player } });
-  });
-  await page.route("https://i.ytimg.com/**", route => route.fulfill({
-    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"/>',
-  }));
+  await mockMusic(page);
   await startSolo(page, "Sprint 40L");
   const panel = page.locator("#now-playing");
   const host = page.locator("#youtube-player");

@@ -243,3 +243,27 @@ export function setupGameplayLoadoutSettings(): void {
   };
   show(setupDisplayToggle("#show-loadout", "42tris.showLoadout", show));
 }
+
+export function setupBoardZoomSettings(): void {
+  const key = "42tris.boardZoom";
+  const slider = document.querySelector<HTMLInputElement>("#board-zoom")!;
+  const number = document.querySelector<HTMLInputElement>("#board-zoom-value")!;
+  const note = document.querySelector<HTMLElement>("#display-note")!;
+  const apply = (percent: number) => {
+    slider.value = String(percent);
+    slider.setAttribute("aria-valuetext", `${percent}%`);
+    document.documentElement.style.setProperty("--board-zoom", String(percent / 100));
+  };
+  const saved = Number(loadDisplaySetting(key, note));
+  apply(Number.isInteger(saved) && saved >= 50 && saved <= 150 ? saved : 100);
+  number.value = slider.value;
+  for (const input of [slider, number]) {
+    input.addEventListener("input", () => {
+      if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) return;
+      apply(input.valueAsNumber);
+      if (input === slider) number.value = slider.value;
+      saveDisplaySetting(key, slider.value, note);
+    });
+    input.addEventListener("change", () => { number.value = slider.value; });
+  }
+}

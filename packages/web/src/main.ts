@@ -12,7 +12,7 @@ import {
   type InputId,
 } from "@42tris/core";
 import { mountBackgroundSettings } from "./background-settings";
-import { loadHandling, setupDisplayToggle, setupGameplayLoadoutSettings, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
+import { loadHandling, setupBoardZoomSettings, setupDisplayToggle, setupGameplayLoadoutSettings, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
 import { ACTIONS, type Action } from "./keybinds";
 import { loadKeybinds, setupKeybinds } from "./keybind-settings";
 import { SkinState } from "./skin-state";
@@ -159,6 +159,7 @@ let showGhost = setupDisplayToggle("#ghost-preview", "42tris.ghost", enabled => 
 const setShowFinesse = (enabled: boolean) => { document.documentElement.toggleAttribute("data-show-finesse", enabled); };
 setShowFinesse(setupDisplayToggle("#show-finesse", "42tris.showFinesse", setShowFinesse));
 setupGameplayLoadoutSettings();
+setupBoardZoomSettings();
 setFastSkins(setupDisplayToggle("#fast-skins", "42tris.fastSkins", setFastSkins));
 void setupSurgeIcon();
 setupTouchDisplaySettings(coarsePointer);

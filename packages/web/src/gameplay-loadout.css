@@ -40,6 +40,13 @@
   }
   /* multiplayer: the empty band above the opponent's next queue */
   html[data-show-loadout][data-loadout-position=right] main.match-active:not([data-replay]) #gameplay-loadout { top: 4px; width: min(280px, 30cqw); }
+  /* Keep long names off the opponent's spawn rows and the local board. */
+  html[data-show-loadout][data-loadout-position=right] main.match-active[data-layout=duel] #gameplay-loadout {
+    max-width: calc(var(--board) / 2 + 6px);
+  }
+  html[data-show-loadout][data-loadout-position=left] main.match-active #gameplay-loadout {
+    max-width: max(110px, var(--case-space));
+  }
   html[data-show-loadout][data-loadout-position=right] #game-view:has(> #now-playing[data-position=top-right]:not([hidden])) {
     & #gameplay-loadout { top: auto; bottom: 4px; }
     &:has(> #volume-overlay:not([hidden])) #gameplay-loadout { visibility: hidden; }
