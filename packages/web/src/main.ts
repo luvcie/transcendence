@@ -12,7 +12,7 @@ import {
   type InputId,
 } from "@42tris/core";
 import { mountBackgroundSettings } from "./background-settings";
-import { loadHandling, setupBoardZoomSettings, setupDisplayToggle, setupGameplayLoadoutSettings, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
+import { loadHandling, setupBoardZoomSettings, setupDisplayChoice, setupDisplayToggle, setupGameplayLoadoutSettings, setupHandling, setupSurgeIcon, setupTouchDisplaySettings } from "./settings";
 import { ACTIONS, type Action } from "./keybinds";
 import { loadKeybinds, setupKeybinds } from "./keybind-settings";
 import { SkinState } from "./skin-state";
@@ -25,6 +25,9 @@ import { Music } from "./music";
 import { mountNowPlaying } from "./now-playing";
 import { mountVolumeOverlay } from "./volume-overlay";
 import { GameSounds } from "./game-sounds";
+import { reducedMotion, setClearShake, setPieceEffects } from "./piece-effects";
+import { BoardShake } from "./board-shake";
+import { mountBoardShakeSettings } from "./board-shake-settings";
 import { withMatchReplaySounds, withSprintReplaySounds, type ReplaySoundOutput } from "./replay-sounds";
 import { drawPiecePreview } from "./tile-renderer";
 import { fitCanvas, pixelRatio, setFastSkins } from "./canvas-resolution";
@@ -159,6 +162,9 @@ let showGhost = setupDisplayToggle("#ghost-preview", "42tris.ghost", enabled => 
 const setShowFinesse = (enabled: boolean) => { document.documentElement.toggleAttribute("data-show-finesse", enabled); };
 setShowFinesse(setupDisplayToggle("#show-finesse", "42tris.showFinesse", setShowFinesse));
 setupGameplayLoadoutSettings();
+const boardShakeSettings = mountBoardShakeSettings(document.querySelector<HTMLElement>("#board-shake-settings")!, setClearShake);
+const boardShake = new BoardShake();
+setupDisplayChoice("#piece-effects", "42tris.pieceEffects", setPieceEffects);
 setupBoardZoomSettings();
 setFastSkins(setupDisplayToggle("#fast-skins", "42tris.fastSkins", setFastSkins));
 void setupSurgeIcon();
@@ -372,7 +378,7 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
   soundedResult = null;
   soundedGame = solo.game;
   atHome = false;
-  gameSounds.observe(display, solo.game);
+  observeGame(display, solo.game);
   resultPanel.hidden = true;
   inputMount.setTouchBlocked(false);
   showView("solo");
@@ -881,7 +887,7 @@ function applyInput(input: InputId) {
   if (online) {
     online.session.input(input);
     const state = online.session.prediction?.gameState();
-    if (state) gameSounds.observe(snapshotDisplay(state), onlineSoundIdentity(), input);
+    if (state) observeGame(snapshotDisplay(state), onlineGameIdentity(), input);
     return;
   }
   solo?.apply(input, performance.now());
@@ -892,10 +898,15 @@ function applyInput(input: InputId) {
   refreshHud();
 }
 
-function onlineSoundIdentity() {
+function onlineGameIdentity() {
   const session = online!.session;
   const prediction = session.prediction!;
   return `${session.room?.code}:${session.room?.matchId}:${prediction.round}:${prediction.epoch}`;
+}
+
+function observeGame(game: GameDisplay, identity: unknown, input?: InputId, iceHit = false) {
+  gameSounds.observe(game, identity, input, true, iceHit);
+  boardShake.observe(game, identity, performance.now(), gameSounds.garbageCount, input);
 }
 
 function observeSoloSounds(input?: InputId) {
@@ -903,7 +914,7 @@ function observeSoloSounds(input?: InputId) {
   if (soundedGame && soundedGame !== solo.game && soundedGame.topOut) gameSounds.observe(soundedGame, soundedGame, input);
   const marathon = solo.mode === "marathon" ? solo.marathon : null;
   const iceHit = marathon ? gameSounds.observeMarathon(marathon) : false;
-  gameSounds.observe(solo.game, solo.game, input, true, iceHit);
+  observeGame(solo.game, solo.game, input, iceHit);
   soundedGame = solo.game;
   if (solo.result && solo.result !== soundedResult) {
     soundedResult = solo.result;
@@ -912,6 +923,10 @@ function observeSoloSounds(input?: InputId) {
 }
 
 function render() {
+  const shake = atHome || playback || competitivePlayback || !display || settingsDialog.open || reducedMotion?.matches
+    ? 0 : boardShake.offset(performance.now(), boardShakeSettings.strength());
+  const translate = shake === 0 ? "" : `0px ${shake.toFixed(2)}px`;
+  if (canvas.style.translate !== translate) canvas.style.translate = translate;
   const onlineUndo = !!online && !atHome && !playback && !competitivePlayback && phonePortrait.matches && online.session.canUndoPractice;
   if (online) touchControls.setUndoCount(onlineUndo ? 1 : null);
   if (atHome || competitivePlayback) return;
@@ -997,7 +1012,7 @@ function frame(now: number) {
     if (gameplayActive() !== musicActive) syncMusic();
     const session = online?.session;
     const state = session?.prediction?.gameState();
-    if (state) { display = snapshotDisplay(state); gameSounds.observe(display, onlineSoundIdentity()); refreshHud(); }
+    if (state) { display = snapshotDisplay(state); observeGame(display, onlineGameIdentity()); refreshHud(); }
     else if (session && !session.checkpoint?.state) display = null;
     if (session) {
       const cp = session.checkpoint;
@@ -1038,7 +1053,7 @@ window.addEventListener("pagehide", e => {
   if (!e.persisted) {
     backgrounds.dispose();
     disposeGameplayLoadout();
-    showView.disposeHome(); audioSettings.dispose(); nowPlaying.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
+    showView.disposeHome(); audioSettings.dispose(); boardShakeSettings.dispose(); nowPlaying.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
     accountForm.dispose(); disposeAccountMenu();
     inputMount(); replayControls.dispose(); stopPlayback();
   }

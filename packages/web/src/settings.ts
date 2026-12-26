@@ -7,7 +7,7 @@ import { HANDLING_STORAGE_KEY, parseHandling } from "./handling-storage";
 
 const storageKey = HANDLING_STORAGE_KEY;
 
-function loadDisplaySetting(key: string, note: HTMLElement) {
+export function loadDisplaySetting(key: string, note: HTMLElement) {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -15,7 +15,7 @@ function loadDisplaySetting(key: string, note: HTMLElement) {
   }
 }
 
-function saveDisplaySetting(key: string, value: string, note: HTMLElement) {
+export function saveDisplaySetting(key: string, value: string, note: HTMLElement) {
   try {
     localStorage.setItem(key, value);
     note.textContent = "Display settings saved on this device.";
@@ -34,6 +34,18 @@ export function setupDisplayToggle(id: string, key: string, onChange: (enabled: 
     saveDisplaySetting(key, String(toggle.checked), note);
   });
   return toggle.checked;
+}
+
+export function setupDisplayChoice(id: string, key: string, onChange: (value: string) => void) {
+  const select = document.querySelector<HTMLSelectElement>(id)!;
+  const note = document.querySelector<HTMLElement>("#display-note")!;
+  const saved = loadDisplaySetting(key, note);
+  if (saved && Array.from(select.options).some(option => option.value === saved)) select.value = saved;
+  onChange(select.value);
+  select.addEventListener("change", () => {
+    onChange(select.value);
+    saveDisplaySetting(key, select.value, note);
+  });
 }
 
 export async function setupSurgeIcon(load = loadSurgeIcon, makeImage = () => new Image()): Promise<void> {

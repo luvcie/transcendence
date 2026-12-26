@@ -12,6 +12,7 @@ interface SoundFrame {
 export class GameSounds {
   private identity: unknown;
   private previous?: SoundFrame;
+  get garbageCount() { return this.previous?.garbage ?? 0; }
   private lastLock = 0;
   private lastFaults = 0;
   private died = false;

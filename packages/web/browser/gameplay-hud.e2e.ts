@@ -550,13 +550,17 @@ test("desktop clutch-area aligns Hold, Next, and garbage meter with visible ceil
 
   // Stack locked blocks on the far left columns until they protrude above the ceiling in Zen,
   // stopping as soon as blocks cross row 20 (before a full lock-out reset).
+  await page.clock.install();
   await startSolo(page, "Zen");
+  await page.clock.runFor(300); // Wait for the first spawn before moving left.
   const zenLayout = await measureClutchLayout(page);
   const zenCell = zenLayout.board.width / 10;
   let lockedAboveCeiling = 0;
   for (let i = 0; i < 15 && lockedAboveCeiling <= 200; i++) {
     for (let m = 0; m < 5; m++) await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Space");
+    // The white placement flash can cover the colored cells this check counts.
+    await page.clock.runFor(450);
     const zenShot = PNG.sync.read(await page.screenshot({ scale: "css", animations: "disabled" }));
     lockedAboveCeiling = countColoredPixels(zenShot, {
       x0: zenLayout.board.left,
