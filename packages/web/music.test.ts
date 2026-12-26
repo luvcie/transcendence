@@ -555,3 +555,40 @@ test("setAllTracks selects or clears all tracks and reorderTracks persists custo
   expect(restored.library.playlists.sprint).toEqual([]);
   music.release();
 });
+
+test("now-playing redraws when title, cover or kind changes on the same track object and recovers cover after hiding", () => {
+  const { document, desktop } = fixture();
+  desktop.matches = true;
+  const panel = document.querySelector("#now-playing");
+  const current: { id: string; title: string; kind: "zen" | "youtube"; videoId?: string; cover?: string } = {
+    id: videoId, title: `YouTube (${videoId})`, kind: "youtube", videoId, cover: "https://example.test/cover-1.jpg",
+  };
+  const fakeMusic = {
+    preferences: { enabled: true, volume: 0.5, cdPosition: "bottom-left" as const, showNowPlaying: true },
+    current: current as Music["current"],
+    unavailable: false,
+  };
+  const view = mountNowPlaying(panel as unknown as HTMLElement, fakeMusic);
+  view.setActive(true);
+  expect(panel.querySelector("strong").textContent).toBe(`YouTube (${videoId})`);
+  expect(panel.querySelector("img")).toHaveProperty("src", "https://example.test/cover-1.jpg");
+  expect(panel.querySelector("img").hidden).toBe(false);
+
+  // Mutating the same track object updates title and cover on refresh.
+  current.title = "Resolved Title";
+  current.cover = "https://example.test/cover-2.jpg";
+  view.refresh();
+  expect(panel.querySelector("strong").textContent).toBe("Resolved Title");
+  expect(panel.querySelector("strong").title).toBe("Resolved Title");
+  expect(panel.querySelector("img")).toHaveProperty("src", "https://example.test/cover-2.jpg");
+
+  // Hiding clears cached track state so a previously errored cover retries when re-shown.
+  (panel.querySelector("img").onerror as () => void)();
+  expect(panel.querySelector("img").hidden).toBe(true);
+  view.setActive(false);
+  expect(panel.hidden).toBe(true);
+  view.setActive(true);
+  expect(panel.hidden).toBe(false);
+  expect(panel.querySelector("img").hidden).toBe(false);
+  view.dispose();
+});

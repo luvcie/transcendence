@@ -8,15 +8,22 @@ export function mountNowPlaying(panel: HTMLElement, music: Pick<Music, "preferen
   const image = panel.querySelector("img")!;
   const title = panel.querySelector("strong")!;
   let active = false;
-  let displayed: MusicTrack | null = null;
+  let displayed: { id: string; title: string; cover?: string; kind: MusicTrack["kind"] } | null = null;
 
   function refresh() {
     const { enabled, volume, cdPosition, showNowPlaying } = music.preferences;
     if (panel.dataset.position !== cdPosition) panel.dataset.position = cdPosition;
     const track = active && showNowPlaying && desktop.matches && enabled && volume > 0 && !music.unavailable ? music.current : null;
     setHidden(panel, !track);
-    if (!track || track === displayed) return;
-    displayed = track;
+    if (!track) { displayed = null; return; }
+    if (
+      displayed &&
+      track.id === displayed.id &&
+      track.title === displayed.title &&
+      track.cover === displayed.cover &&
+      track.kind === displayed.kind
+    ) return;
+    displayed = { id: track.id, title: track.title, cover: track.cover, kind: track.kind };
     setText(title, track.title);
     title.title = track.title;
     panel.dataset.kind = track.kind;
