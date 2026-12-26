@@ -147,7 +147,6 @@ function draw(canvas: HTMLCanvasElement, board: Board, now: number) {
   if (overlay.width !== canvas.width) overlay.width = canvas.width;
   if (overlay.height !== canvas.height) overlay.height = canvas.height;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
-  if (overlay.style.translate !== canvas.style.translate) overlay.style.translate = canvas.style.translate;
   const cell = overlay.width / board.columns;
   let shake = 0, drop = 0;
   for (const effect of board.effects) {

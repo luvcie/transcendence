@@ -313,7 +313,10 @@
       @supports not (width: round(nearest, 100%, 1px)) {
         .board-frame { width: 100%; }
       }
-      .board-frame > canvas { position: absolute; left: 0; bottom: 0; }
+      .board-frame > canvas {
+        position: absolute; left: 0; bottom: 0;
+        translate: var(--board-shake, none);
+      }
       .garbage-meter { position: absolute; right: calc(100% + 3px); top: 0; bottom: 0; margin: 0; width: 7px; background: #292929; border: 1px solid #555; }
       .garbage-fill { position: absolute; bottom: 0; width: 100%; height: var(--garbage, 0%); background: #ef5350; }
       .garbage-meter[data-phase="travel"] .garbage-fill { background: #eab308; opacity: .7; }

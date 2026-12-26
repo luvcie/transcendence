@@ -926,7 +926,8 @@ function render() {
   const shake = atHome || playback || competitivePlayback || !display || settingsDialog.open || reducedMotion?.matches
     ? 0 : boardShake.offset(performance.now(), boardShakeSettings.strength());
   const translate = shake === 0 ? "" : `0px ${shake.toFixed(2)}px`;
-  if (canvas.style.translate !== translate) canvas.style.translate = translate;
+  const frameStyle = canvas.parentElement!.style;
+  if (frameStyle.getPropertyValue("--board-shake") !== translate) frameStyle.setProperty("--board-shake", translate);
   const onlineUndo = !!online && !atHome && !playback && !competitivePlayback && phonePortrait.matches && online.session.canUndoPractice;
   if (online) touchControls.setUndoCount(onlineUndo ? 1 : null);
   if (atHome || competitivePlayback) return;

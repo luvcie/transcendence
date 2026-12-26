@@ -16,7 +16,7 @@ async function drop(page: Page) {
     const overlay = document.querySelector<HTMLCanvasElement>("#board + canvas");
     const pixels = overlay?.getContext("2d")!.getImageData(0, 0, overlay.width, overlay.height).data;
     const painted = pixels?.some((value, i) => i % 4 === 3 && value > 0) ?? false;
-    return { painted, moved: !!board.style.translate, offset: board.parentElement!.style.translate };
+    return { painted, moved: getComputedStyle(board).translate !== "none", offset: board.parentElement!.style.translate };
   });
 }
 
@@ -31,6 +31,21 @@ async function choose(page: Page, label: string) {
   await page.locator("#nav-settings-button").click();
   await page.getByRole("combobox", { name: "Piece effects" }).selectOption({ label });
   await page.keyboard.press("Escape");
+}
+
+for (const deviceScaleFactor of [1, 2]) {
+  test.describe(`piece effects at ${deviceScaleFactor}x`, () => {
+    test.use({ deviceScaleFactor });
+
+    test("the overlay stays on the board during a hard drop", async ({ page }) => {
+      await page.goto("/");
+      await startZen(page);
+      expect((await drop(page)).painted).toBe(true);
+      const board = await page.locator("#board").boundingBox();
+      expect(board).not.toBeNull();
+      expect(await page.locator("#board + canvas").boundingBox()).toEqual(board);
+    });
+  });
 }
 
 test("piece effects follow the chosen style and Off draws nothing", async ({ page }) => {

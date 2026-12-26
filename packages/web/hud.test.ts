@@ -78,16 +78,12 @@ function harness(mode: "zen" | "sprint" | "marathon" = "sprint") {
   meter.hidden = true;
   meter.setAttribute("aria-valuenow", "0");
   const styleValues = new Map<string, string>();
-  Object.assign(node("game-view"), { style: {
-    getPropertyValue: (name: string) => styleValues.get(name) ?? "",
-    setProperty(name: string, value: string) { writes++; styleValues.set(name, value); },
-  } });
-  let boardTranslate = "";
-  Object.assign(node("board"), { style: {
-    get translate() { return boardTranslate; },
-    set translate(value: string) { writes++; boardTranslate = value; },
-    setProperty() {},
-  } });
+  const trackedStyle = (values = new Map<string, string>()) => ({
+    getPropertyValue: (name: string) => values.get(name) ?? "",
+    setProperty(name: string, value: string) { writes++; values.set(name, value); },
+  });
+  Object.assign(node("game-view"), { style: trackedStyle(styleValues) });
+  Object.assign(node("board"), { parentElement: { style: trackedStyle() } });
   for (const id of [...Object.values(names), "sprint-result-title", "result-time", "result-lines", "result-pieces", "result-finesse"]) {
     const element = id.startsWith("[") ? document.querySelector(id) : node(id);
     for (const key of ["textContent", "hidden", "disabled"] as const) {
