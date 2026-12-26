@@ -50,7 +50,7 @@ export function classifySpin(
 export function resolveClear(previous: ClearStats, clear: Clear, blitz = false): { stats: ClearStats; attacks: readonly Attack[] } {
   const { lines, spin, allClear, garbage } = clear;
   const combo = lines ? previous.combo + 1 : -1;
-  const qualifies = lines > 0 && (lines === 4 || spin !== "none" || (allClear && !blitz));
+  const qualifies = lines > 0 && (lines === 4 || spin !== "none" || (allClear && (!blitz || previous.chainLength > 0)));
   const chainLength = qualifies ? previous.chainLength + 1 : lines ? 0 : previous.chainLength;
   const b2b = Math.max(0, chainLength - 1);
   const attacks: Attack[] = [];
