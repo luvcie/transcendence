@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Button, TetrisKey } from "@42tris/tetraim";
 import { ArenaInput } from "./src/tetraim/input";
 
@@ -72,4 +72,72 @@ test("Tab locks the movement keys onto the tetris board until it is pressed agai
   hold("KeyA");
   expect(input.buttons() & Button.Left).toBe(Button.Left);
   expect(input.tetrisKeys() & TetrisKey.Left).toBe(0);
+});
+
+test("pointer lock settle window uses performance.now so negative Wayland event timestamps still turn the camera", () => {
+  let now = 5000;
+  const nowSpy = spyOn(performance, "now").mockImplementation(() => now);
+  try {
+    const doc = new EventTarget() as EventTarget & { pointerLockElement: unknown };
+    const canvas = { ownerDocument: doc } as unknown as HTMLCanvasElement;
+    doc.pointerLockElement = canvas;
+    const input = new ArenaInput(canvas);
+
+    doc.dispatchEvent(new Event("pointerlockchange"));
+
+    // Within 100 ms settle window: ignored.
+    now = 5050;
+    const early = Object.assign(new Event("mousemove"), { movementX: 100, movementY: 0 });
+    Object.defineProperty(early, "timeStamp", { value: -2_000_000_000 });
+    doc.dispatchEvent(early);
+    expect(input.yaw).toBe(0);
+
+    // After 100 ms settle window, even with a huge negative Gecko Wayland timeStamp: turns normally.
+    now = 5100;
+    const after = Object.assign(new Event("mousemove"), { movementX: 100, movementY: -50 });
+    Object.defineProperty(after, "timeStamp", { value: -2_000_000_000 });
+    doc.dispatchEvent(after);
+    expect(input.yaw).toBeCloseTo(100 * input.sensitivity);
+    expect(input.pitch).toBeCloseTo(50 * input.sensitivity);
+  } finally {
+    nowSpy.mockRestore();
+  }
+});
+
+test("lock caches unadjustedMovement non-support and does not retry on NotAllowedError", async () => {
+  const doc = new EventTarget() as EventTarget & { pointerLockElement: unknown };
+  const calls: (PointerLockOptions | undefined)[] = [];
+  const canvas = {
+    ownerDocument: doc,
+    async requestPointerLock(opts?: PointerLockOptions) {
+      calls.push(opts);
+      if (opts?.unadjustedMovement) throw new DOMException("unsupported", "NotSupportedError");
+    },
+  } as unknown as HTMLCanvasElement;
+  const input = new ArenaInput(canvas);
+
+  await input.lock();
+  expect(calls).toEqual([{ unadjustedMovement: true }, undefined]);
+
+  // Subsequent locks skip the unsupported option directly.
+  await input.lock();
+  expect(calls).toEqual([{ unadjustedMovement: true }, undefined, undefined]);
+
+  // A transient NotAllowedError neither disables rawMouse nor double-requests.
+  const deniedCalls: (PointerLockOptions | undefined)[] = [];
+  let shouldDeny = true;
+  const deniedCanvas = {
+    ownerDocument: doc,
+    async requestPointerLock(opts?: PointerLockOptions) {
+      deniedCalls.push(opts);
+      if (shouldDeny) throw new DOMException("user gesture required", "NotAllowedError");
+    },
+  } as unknown as HTMLCanvasElement;
+  const deniedInput = new ArenaInput(deniedCanvas);
+  await deniedInput.lock();
+  expect(deniedCalls).toEqual([{ unadjustedMovement: true }]);
+
+  shouldDeny = false;
+  await deniedInput.lock();
+  expect(deniedCalls).toEqual([{ unadjustedMovement: true }, { unadjustedMovement: true }]);
 });
