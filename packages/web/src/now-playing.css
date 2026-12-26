@@ -20,20 +20,11 @@ main.match-active #now-playing[data-position=top-left] { transform-origin: left 
 main.match-active #now-playing[data-position=top-right] { transform-origin: right top; }
 main.match-active #game-view:has(> #now-playing:not([hidden])) .game-layout {
   --case-space: min(164px, 40cqw - 269px);
-  --match-width: calc(100cqw - var(--case-space));
-  --board: min(300px, (var(--match-width) - 76px) / max(4, 2 + 2 * var(--board-ratio)), (100cqh - 90px) / var(--board-aspect));
   padding-left: var(--case-space);
 }
 main.match-active #game-view:has(> #now-playing[data-position=top-right]:not([hidden])) .game-layout {
   padding: 0 var(--case-space) 0 0;
 }
-main.match-active[data-layout=group] #game-view:has(> #now-playing:not([hidden])) .game-layout {
-  --board: min(300px, (100cqh - 90px) / var(--board-aspect), (var(--match-width) - 68px) / max(4, 3 + var(--board-ratio)));
-}
-main.match-active[data-layout=group] #game-view:has(> #now-playing:not([hidden])) [data-opponents] {
-  --small-board: min(120px, (100cqh - 190px) / (2 * var(--board-aspect)), (var(--match-width) - var(--board) * max(2, 1 + var(--board-ratio)) - 118px) / 4);
-}
-
 /* Leave room for the case and four title lines above the volume controls. */
 #now-playing[data-position=top-right]:not([hidden]) + #volume-overlay .volume-bar {
   max-height: clamp(4em, 100cqh - 320px - 2.5em, 45dvh);

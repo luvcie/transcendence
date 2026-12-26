@@ -225,6 +225,9 @@
       .catalog-search label { display: block; margin-bottom: 8px; }
       .catalog-search input { width: 100%; background: #111; color: #eee; border: 1px solid #666; padding: 8px; }
       #display-settings, #display-settings > :not(.touch-setting) { display: contents; }
+      .board-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+      .board-zoom span { color: #aaa; font-size: 12px; }
+      .board-zoom input[type=number] { width: 5em; }
       .catalog-group { border-top: 1px solid #383838; }
       .catalog-group > summary { padding: 14px 0; cursor: pointer; font-size: 14px; }
       .catalog-group > summary span { margin-left: 8px; color: #aaa; font-size: 12px; }
@@ -1186,8 +1189,66 @@
         }
         main[data-view=solo]:not(.match-active) #game-view :is(button, a, input, select, summary),
         main[data-view=solo]:not(.match-active) #sprint-result { pointer-events: auto; }
+        /* multiplayer: slim status line, boards fill the rest */
+        main:not([data-view=solo]):not([data-view=lobby]):not([data-view=waiting]) .room-bar { min-height: 32px; padding: 2px 0; }
+        .room-bar[data-live] .actions { display: none; }
+        @media (max-width: 1023px) {
+          main.match-active .room-identity { flex-basis: 18em; }
+        }
+        .room-bar[data-live] [data-code] { order: 1; font-size: 11px; font-weight: normal; color: #888; }
+        /* wide enough: round info moves into the empty middle of the header, the bar keeps only buttons */
+        @media (min-width: 1024px) {
+          main:not([data-view=solo]):not([data-view=lobby]):not([data-view=waiting]) {
+            & .room-bar { justify-content: flex-end; }
+            & .room-bar[data-live] { min-height: 0; padding: 0; border: 0; }
+            & .room-identity {
+              position: absolute; bottom: 100%; left: 50%; translate: -50%; height: 64px;
+              width: max-content; max-width: min(360px, 100% - 780px);
+              display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 2px 14px;
+              line-height: 1.2; text-align: center;
+            }
+            & [data-code] { order: 1; flex-basis: 100%; font-size: 11px; font-weight: normal; letter-spacing: 1px; color: #888; }
+            & [data-round-time]:empty { display: none; }
+          }
+        }
+        main.match-active #game-view { position: relative; margin-top: 4px; }
+        /* At 100% use the largest duel that fits. Each field has two 12px gaps
+           and there are 20px between the fields. Reserve the case even while it loads. */
+        main:not([data-replay]) .game-layout {
+          --case-space: 0px;
+          --duel-width: calc((100vw - 24px - 68px - var(--case-space)) / (2 + 2 * var(--board-ratio)));
+          /* Allow 84px for header, gap and page padding, 36px for names, and
+             either 41px for the skin label or two spawn rows above the board. */
+          --duel-height: min((100dvh - 161px) / 2, (100dvh - 116px) / 2.2, (100dvh - 70px) / var(--board-aspect));
+          --shared-board: max(120px, var(--board-zoom, 1) * min(var(--duel-width), var(--duel-height)));
+        }
+        @media (hover: hover) and (min-width: 1024px) and (min-height: 640px) {
+          main:not([data-replay]) .game-layout {
+            --case-space: min(164px, 40vw - 279px);
+            --side-space: min(392px, 100cqw - 688px);
+          }
+        }
         main:not([data-replay]):not(.match-active) .game-layout {
-          --board: min(300px, calc((100cqw - 24px) / max(2, 1 + var(--board-ratio))), calc((100cqh - var(--footer-space, 54px)) / var(--board-aspect)));
+          --solo-width: calc((100cqw - 24px - var(--side-space, 0px)) / max(2, 1 + var(--board-ratio)));
+          --board: min(var(--shared-board), var(--solo-width), (100cqh - var(--footer-space, 54px)) / var(--board-aspect));
+          padding-top: max(0px, min(96px - .4 * round(nearest, var(--board), 10 * var(--device-pixel, 1px)), 100cqh - var(--footer-space, 54px) - 2.4 * var(--board)));
+        }
+        /* The two spawn rows clear the header. Transparent rows above them can extend behind it. */
+        main.match-active:not([data-replay]) { width: 100%; }
+        main.match-active:not([data-replay]) :is(.app-header, #online) { position: relative; z-index: 1; }
+        main.match-active:not([data-replay]) #game-view { min-height: 0; margin-inline: -12px; }
+        main.match-active:not([data-replay]) .match-stage { gap: 20px; }
+        main.match-active:not([data-replay]) #game-view > .game-layout {
+          --under-board: 36px;
+          --board: min(var(--shared-board), var(--duel-width), (100cqh - var(--under-board) - 41px) / 2, (100cqh - var(--under-board) + 4px) / 2.2);
+          --cell: round(nearest, var(--board) / 10, var(--device-pixel, 1px));
+          margin-top: calc(max(41px, 2 * var(--cell) - 4px) - 4 * var(--cell));
+        }
+        /* A practice hint and the optional label can share the space under the two
+           fields with the opponent name. Only a second line needs extra room. */
+        html[data-show-loadout][data-loadout-position=bottom] main.match-active:not([data-replay]) #game-view:has(#zen-status:not([hidden])) .game-layout { --under-board: 60px; }
+        @media (max-width: 1023px) {
+          main.match-active:not([data-replay]) #game-view:has(#zen-status:not([hidden])) .game-layout { --under-board: 60px; }
         }
         main:not([data-replay]) .game-layout {
           --hud-side: calc(var(--board) / 2);
@@ -1212,13 +1273,17 @@
           /* Reserve space under the queue when the local board is short. */
           & .playfield > .preview-panel:last-child {
             width: min(100%, round(down, (var(--hud-height) - 1lh - 104px) / 3, 5 * var(--device-pixel, 1px)));
-            justify-self: center;
+            justify-self: end;
           }
         }
         main.match-active[data-layout=group]:not([data-replay]) [data-opponents] {
-          --small-board: min(120px, (100cqh - 190px) / (2 * var(--board-aspect)),
-            (100cqw - var(--board) * (1 + var(--board-ratio)) - 52px - (var(--opponent-columns) - 1) * 18px)
+          margin-top: calc(4 * var(--cell));
+          --small-board: min(var(--board), ((100cqh - max(41px, 2 * var(--cell)) - 12px) / var(--opponent-rows) - 56px) / var(--board-aspect),
+            (100cqw - var(--case-space) - var(--board) * (1 + var(--board-ratio)) - 54px - (var(--opponent-columns) - 1) * 18px)
               / (var(--opponent-columns) * var(--board-ratio)));
+        }
+        main.match-active[data-layout=duel] .opponent-label {
+          overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
         }
         main:not([data-replay]) .game-layout .game-readouts {
           --hud-columns: var(--hud-side) minmax(0, 1fr) var(--hud-side);
@@ -1246,6 +1311,8 @@
         }
         @container (height >= 594px) {
           main[data-view=solo] .game-layout .game-readouts:has(#marathon-hud:not([hidden])) {
+            container: readouts / inline-size;
+            height: auto; min-height: var(--hud-height);
             grid-template-rows: var(--hud-hold-end) 1fr auto 1fr auto minmax(3lh, auto);
             & #marathon-hud {
               grid-area: 3 / 1; display: grid; margin: 0; gap: 4px;
@@ -1259,6 +1326,13 @@
               & #marathon-hud, & .clear-result { font-size: 12px; gap: 2px; }
             }
             & .clear-result { grid-row: 4; }
+            /* A zoomed-out board can be short even in a tall window. */
+            @container readouts (width < 400px) {
+              & #marathon-hud { grid-area: 7 / 1 / auto / -1; display: flex; gap: 4px 12px; }
+              & #marathon-hud > :first-child { flex-direction: row; gap: .45em; }
+              & .clear-result { grid-area: 8 / 1 / auto / -1; }
+              & .clear-result:not(:has(.clear-label:not(:empty))) { display: none; }
+            }
             & :is(#sprint-clock, .combo-stat) { grid-row: 5; }
             & :is(.lines-stat, .finesse-stat) { grid-row: 6; }
           }
@@ -1661,6 +1735,12 @@
           <p id="loadout-help" class="hint">Show your skin and sound pack during desktop gameplay.</p>
           <label for="loadout-position">Position</label>
           <select id="loadout-position"><option value="right">Top right</option><option value="left">Bottom left</option><option value="bottom">Below board</option></select>
+        </div>
+        <div data-search="Board zoom size scale bigger smaller far near">
+          <div class="board-zoom"><label for="board-zoom">Board zoom</label><span aria-hidden="true">Far</span>
+            <input id="board-zoom" type="range" min="50" max="150" step="1" value="100" aria-describedby="board-zoom-help"><span aria-hidden="true">Near</span>
+            <input id="board-zoom-value" type="number" min="50" max="150" step="1" value="100" aria-label="Board zoom in percent" aria-describedby="board-zoom-help"><span>%</span></div>
+          <p id="board-zoom-help" class="hint">Desktop games share the same scale at 100%. Zoom in until the boards fill the available space.</p>
         </div>
         <div data-search="Fast skins lower resolution performance">
           <label><input id="fast-skins" type="checkbox" aria-describedby="fast-skins-help"> Fast skins</label>

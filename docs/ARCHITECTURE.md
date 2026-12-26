@@ -142,8 +142,10 @@ open. Native controls retain their keyboard behavior. Closing a gameplay dialog
 returns focus to the game. Menus and focus loss release online controls without
 pausing the session. Zen pauses, and Sprint keeps running when Settings or the
 account dialog opens.
-CSS sizes boards from the remaining gameplay area, preserving equal duel boards
-and a larger local board in groups.
+The desktop board zoom setting uses a shared 100% size based on the space for
+a duel, including Hold, Next and the music case. Each mode limits further zoom
+to its available space. Duels keep both boards equal, groups give the local
+board priority and replay grids fit their rows to the available height.
 
 See [core rules](../packages/core/RULES.md) for attacks, lock checkpoints and exact
 restoration, and [match rules](../packages/match/RULES.md) for scheduling, garbage,

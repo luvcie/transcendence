@@ -304,6 +304,8 @@ export function mountOnline(root: HTMLElement, options: {
     element("[data-roster-panel]").hidden = !room;
     element("[data-settings]").hidden = !room;
     element("[data-details]").hidden = waiting;
+    // desktop drops the bar buttons while a competitive round runs, practice never ends so it keeps them
+    element(".room-bar").toggleAttribute("data-live", room?.options.mode === "competitive" && ["preparing", "countdown", "playing"].includes(view));
     element("[data-round-summary]").hidden = !room || !["roundResult", "setResult"].includes(room.phase);
     text("[data-options-title]", room ? "Room settings" : "Create a room");
     element("[data-create]").hidden = !!room;
@@ -391,7 +393,7 @@ export function mountOnline(root: HTMLElement, options: {
     if (!state) { clearMatch(); return; }
     main.classList.add("match-active");
     main.setAttribute("data-layout", state.roster.length === 2 ? "duel" : "group");
-    opponents.setAttribute("style", `--opponent-columns: ${Math.min(4, state.roster.length - 1)}`);
+    opponents.setAttribute("style", `--opponent-columns: ${Math.min(4, state.roster.length - 1)}; --opponent-rows: ${Math.ceil((state.roster.length - 1) / 4)}`);
     localMeter.hidden = false;
     const localIndex = state.roster.indexOf(session.playerId);
     const owner = state.players[localIndex];

@@ -1,4 +1,6 @@
+import { VISIBLE_ROWS } from "@42tris/core";
 import type { MatchEvent, MatchState } from "@42tris/match";
+import { BUFFER_ROWS } from "./board-view";
 import { createMultiplayerBoard, drawMultiplayerBoard, setGarbage, type MultiplayerBoard } from "./multiplayer-board";
 import { MultiplayerSkinResolver } from "./multiplayer-skins";
 import { createSkinLoader, type LoadedSkin } from "./skin-loader";
@@ -27,11 +29,16 @@ export interface MatchReplayPresentation {
 /** Cosmetic lifetime measured only against externally supplied round frames. */
 export const MATCH_REPLAY_NOTICE_FRAMES = 60;
 
-export function matchReplayLayout(players: number, availableWidth: number, boardWidth: number) {
+export function matchReplayLayout(players: number, availableWidth: number, boardWidth: number, availableHeight = Infinity) {
   const width = Math.max(0, availableWidth);
   const gap = 24;
   const columns = Math.min(players, players === 2 ? 2 : 4, Math.max(1, Math.floor((width + gap) / (260 + gap))));
-  const cardWidth = Math.min(520, Math.max(0, (width - gap * (columns - 1)) / columns));
+  const rows = Math.ceil(players / columns);
+  const rowHeight = (availableHeight - gap * (rows - 1)) / rows;
+  // allow scrolling when fitting every row would shrink cells below four pixels
+  const boardHeight = Math.max(4 * (VISIBLE_ROWS + BUFFER_ROWS), rowHeight - 64);
+  const widthAtBoardHeight = 24 + boardHeight * (10 + boardWidth) / (VISIBLE_ROWS + BUFFER_ROWS);
+  const cardWidth = Math.min(widthAtBoardHeight, (width - gap * (columns - 1)) / columns);
   return { columns, cardWidth, boardWidth, gap };
 }
 
@@ -76,9 +83,13 @@ export function mountMatchReplay(root: HTMLElement, options: {
 
   function resize() {
     if (disposed || !state) return;
-    const layout = matchReplayLayout(state.roster.length, Math.max(0, root.getBoundingClientRect().width - 24), state.width);
-    const sky = Math.ceil(Math.max(0, layout.cardWidth - 24) * 4 / (10 + layout.boardWidth));
-    grid.setAttribute("style", `grid-template-columns: repeat(${layout.columns}, minmax(0, ${layout.cardWidth}px)); gap: ${layout.gap}px; --replay-board-track: ${layout.boardWidth}fr; --board-ratio: ${layout.boardWidth / 10}; --replay-sky: ${sky}px`);
+    const bounds = root.getBoundingClientRect();
+    const gridTop = grid.getBoundingClientRect().top - bounds.top + root.scrollTop || 0;
+    const layout = matchReplayLayout(state.roster.length, (root.clientWidth ?? bounds.width) - 24,
+      state.width, (root.clientHeight ?? Infinity) - gridTop - 12);
+    const sky = Math.ceil(Math.max(0, layout.cardWidth - 24) * BUFFER_ROWS / (10 + layout.boardWidth));
+    const style = `grid-template-columns: repeat(${layout.columns}, minmax(0, ${layout.cardWidth}px)); gap: ${layout.gap}px; --replay-board-track: ${layout.boardWidth}fr; --board-ratio: ${layout.boardWidth / 10}; --replay-sky: ${sky}px`;
+    if (grid.getAttribute("style") !== style) grid.setAttribute("style", style);
   }
   const Observer = document.defaultView?.ResizeObserver;
   const observer = Observer ? new Observer(resize) : undefined;
@@ -103,6 +114,7 @@ export function mountMatchReplay(root: HTMLElement, options: {
     if (disposed) return;
     if (presentation.discontinuity || snapshot.round !== lastRound || snapshot.frame < lastFrame) resetEffects();
     lastRound = snapshot.round; lastFrame = snapshot.frame;
+    const layoutChanged = state?.width !== snapshot.width || state.roster.length !== snapshot.roster.length;
     state = snapshot;
     results = presentation.results;
     for (const [id, board] of boards) if (!state.roster.includes(id)) {
@@ -136,7 +148,7 @@ export function mountMatchReplay(root: HTMLElement, options: {
       ? `first to ${state!.firstTo}` : value === "survivor" ? "last player standing" : value}`;
     const roundResult = state.ended || state.complete
       ? ` · Round complete${winner(currentResults?.roundWinner)}${reason(currentResults?.roundReason)}` : "";
-    summary.textContent = `Round ${state.round} · first to ${state.firstTo}${roundResult}${state.complete
+    const heading = `Round ${state.round} · first to ${state.firstTo}${roundResult}${state.complete
       ? ` · Set complete${winner(currentResults?.setWinner)}${reason(currentResults?.setReason)}` : ""}`;
     if (!presentation.discontinuity) {
       const received = new Map<string, MatchEvent[]>();
@@ -154,8 +166,11 @@ export function mountMatchReplay(root: HTMLElement, options: {
       if (notice && state.frame - notice.frame >= MATCH_REPLAY_NOTICE_FRAMES) notices.delete(id);
       board.effect.textContent = notices.get(id)?.events.map(event => eventNotice(event)!.text).join(" · ") ?? "";
     }
+    if (layoutChanged || summary.textContent !== heading) {
+      summary.textContent = heading;
+      resize();
+    }
     redraw();
-    resize();
   }
 
   return {

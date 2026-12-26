@@ -37,6 +37,7 @@ export class Element extends EventTarget {
   setAttribute(key: string, value: string) { this.attributes.set(key, value); }
   getAttribute(key: string) { return this.attributes.get(key) ?? null; }
   removeAttribute(key: string) { this.attributes.delete(key); }
+  toggleAttribute(key: string, force: boolean) { if (force) this.attributes.set(key, ""); else this.attributes.delete(key); return force; }
   showModal() { this.open = true; }
   close() { this.open = false; }
   focus() { this.ownerDocument.focused = this; }
