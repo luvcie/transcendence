@@ -29,6 +29,8 @@ export class ArenaInput {
   private readonly disposers: (() => void)[] = [];
   /** Mouse movement is ignored until then: browsers can report a bogus jump right after locking. */
   private settleUntil = 0;
+  /** False once the browser rejects unadjustedMovement (e.g. Firefox/Zen on Linux). */
+  private rawMouse = true;
   onLockChange: (locked: boolean) => void = () => {};
   /** Keyboard input is read while true, locked or not. */
   active = true;
@@ -65,7 +67,7 @@ export class ArenaInput {
     });
     on("keyup", e => { this.held.delete(e.code); });
     on("mousemove", e => {
-      if (!this.locked || e.timeStamp < this.settleUntil) return;
+      if (!this.locked || performance.now() < this.settleUntil) return;
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       this.yaw += e.movementX * this.sensitivity;
       this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - e.movementY * this.sensitivity));
@@ -80,8 +82,11 @@ export class ArenaInput {
       if (e.button === 2) this.tetrisHeld = false;
     });
     on("contextmenu", e => { if (this.locked) e.preventDefault(); });
-    on("pointerlockchange", e => {
-      this.settleUntil = e.timeStamp + 100;
+    on("pointerlockchange", () => {
+      // Use performance.now() instead of event.timeStamp: on Linux Wayland, Gecko
+      // can emit negative relative mousemove timestamps, which would fail a
+      // comparison against pointerlockchange's timestamp forever.
+      this.settleUntil = performance.now() + 100;
       if (!this.locked) this.release();
       this.onLockChange(this.locked);
     });
@@ -114,12 +119,24 @@ export class ArenaInput {
   }
 
   async lock(): Promise<void> {
-    try {
-      // Raw mouse input where supported: no OS acceleration.
-      await this.canvas.requestPointerLock({ unadjustedMovement: true });
-    } catch {
-      try { await this.canvas.requestPointerLock(); } catch { /* user gesture required; the overlay asks again */ }
+    if (this.rawMouse) {
+      try {
+        // Raw mouse input where supported: no OS acceleration.
+        await this.canvas.requestPointerLock({ unadjustedMovement: true });
+        return;
+      } catch (err) {
+        const name = (err as { name?: unknown } | null)?.name;
+        if (name === "NotSupportedError" || err instanceof TypeError) {
+          this.rawMouse = false;
+        } else {
+          /* user gesture required or lock denied; the overlay asks again */
+          return;
+        }
+      }
     }
+    try {
+      await this.canvas.requestPointerLock();
+    } catch { /* user gesture required; the overlay asks again */ }
   }
 
   /** Button bitmask for this tick. Semi-automatic weapons need a fresh click per shot. */
