@@ -214,6 +214,63 @@ copy [.env.example](.env.example) to `.env`, set `PUBLIC_HOST` to this computer'
 IP address, run the command again, and open `https://<that address>:8443` on
 every computer.
 
+## Marathon+ scenery
+
+Journey has 25 landscapes with six-second crossfades. Crystal Summit
+(840 m) leads to Observatory. Its domes appear in the distance in Thin Air.
+Venus shines above the observatory and fades into the sunrise. At Edge of
+Space (1,190 m) and in Stratosphere it reappears high above the Sun.
+Mercury is the smaller, silver light just above and left of the Sun.
+The sun stays on the left through Above the Clouds, Sunlit Delta, Edge of
+Space and Stratosphere. Layers scroll horizontally as you earn meters.
+From Stratosphere (1,260 m) the route passes the Moon (1,350 m), Mars
+(1,470 m), Jupiter (1,570 m), Saturn (1,680 m), Uranus (1,790 m) and
+Neptune (1,890 m). Try the planets at `/debug?m=1470`. The original
+[fictional planets](assets/marathon/original-planets/) are archived as
+separate layers and complete scenes.
+
+The final stretch starts at 1,990 m with
+Interstellar Void. In The Signal and Contact, up to eight lights gather and
+synchronize with the current B2B chain. At 2,500 m, Beyond stays in view for
+the rest of the run. Each B2B lights one more bead on the right, starting
+at the center and completing rings at 7, 19 and 37. The left torus brightens
+at its center. Breaking the chain resets both glows. Lighting all 37 in
+Beyond earns Contact established on the results screen, with the distance
+where it first happened. Play continues until top-out.
+Ice adds snow, cooler light and frost at the edges as rows accumulate.
+Shattering ice clears the weather without changing your location. The first
+ten-second frost warning can start at 260 m.
+
+Open `/debug` for Marathon+ scenery practice. It starts at Beyond with all 37
+lights on. Select a landscape or enter a distance in the header to jump there
+without resetting the board. For example, `/debug?m=2499` starts one placement
+before Beyond. Move the B2B lights slider to preview a chain or choose Live
+to follow your actual chain. Practice changes the scenery only. Difficulty,
+the HUD and results use real play, and practice never unlocks landscapes.
+The practice result can show a labeled preview of the Contact badge.
+
+The HUD shows distance and pieces per second over the last five seconds of
+play. Results show the Grade and average PPS for the entire run. Pauses
+do not count toward either rate.
+
+Settings → Backgrounds lets you preview places reached in this browser, toggle scrolling and
+board shading or choose Same as gameplay to use your regular background.
+Gaussian blur applies to both choices, from 0 to 12 px in 0.25 px steps.
+When blur is off, opening Settings temporarily softens the background.
+Settings remembers your last tab. Reduced motion stops scrolling.
+
+The game uses cropped and composited layers from [Bongseng’s Winter Night,
+Arctic and Ocean pack](https://bongseng.itch.io/wip-winter-night-parallax).
+The artwork remains under the creator’s terms. Get the original pack from itch.io.
+
+The later landscapes, weather and preview are pre-rendered. To regenerate
+them, run `bun scripts/marathon-art.mjs` with ImageMagick 7 installed.
+The game loads the current stop and prepares the next one 16 m ahead.
+
+Each placement earns 1 m without a clear, 2–4 m for ordinary clears, 7 m for
+starting B2B or 9 m for extending it. [Combos](packages/core/RULES.md#marathon-distance)
+add up to 5 m per clear.
+
 ## Multiplayer architecture
 
 The server owns game state, attack routing and results. Clients send sequenced

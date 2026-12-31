@@ -385,7 +385,7 @@ test("Marathon+ launches directly, positions HUD without overlap, and stays hidd
   expect(marathonBox.right).toBeLessThanOrEqual(hud.board.left);
   expect(marathonBox.top).toBeGreaterThanOrEqual(hud.b2b.bottom);
   expect(marathonBox.bottom).toBeLessThanOrEqual(hud.sprintClock.top);
-  await expect(page.locator("#marathon-hud")).not.toContainText(/grade/i);
+  await expect(page.locator("#marathon-hud")).not.toContainText(/grade|points|stage/i);
   await expect(page.locator("#result-grade")).toBeHidden();
   expectNoOverlap(marathonBox, hud.board);
   expectNoOverlap(marathonBox, hud.b2b);
@@ -422,35 +422,37 @@ test("Marathon+ keeps Frost, ice and line counts clear of touch controls", async
   } finally { await page.close(); }
 });
 
-test("Marathon+ results emphasize points and stage over time on desktop and phones", async ({ page }) => {
+test("Marathon+ results emphasize grade above distance and time on desktop and phones", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /^Marathon\+/ }).click();
   for (let i = 0; i < 30 && await page.locator("#sprint-result").isHidden(); i++) await page.keyboard.press("Space");
   await expect(page.locator("#marathon-result-stats")).toBeVisible();
-  await expect(page.locator("#result-grade")).toHaveText("Grade D");
+  await expect(page.locator("#result-grade")).toHaveText("D");
+  await expect(page.locator("#result-marathon-pps")).toHaveText(/^\d+\.\d{2}$/);
   await expect(page.locator("#result-grade")).toBeVisible();
   await expect(page.locator("#sprint-result-title")).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Points 0 Stage 1" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Grade D" })).toBeVisible();
+  await expect(page.locator("#result-distance")).toHaveText(/^\d+ m$/);
+  await expect(page.locator("#blitz-result-score")).toBeHidden();
   await page.evaluate(() => {
     document.querySelector("#result-time")!.textContent = "Time 13:38.368";
-    document.querySelector("#result-points")!.textContent = "1234";
-    document.querySelector("#result-stage")!.textContent = "13";
+    document.querySelector("#result-distance")!.textContent = "12345 m";
+    document.querySelector("#result-grade")!.textContent = "X+";
   });
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     const layout = await page.evaluate(() => {
       const time = document.querySelector("#result-time")!.getBoundingClientRect();
-      const points = document.querySelector("#result-points")!.getBoundingClientRect();
-      const stage = document.querySelector("#result-stage")!.getBoundingClientRect();
+      const distance = document.querySelector("#result-distance")!.getBoundingClientRect();
+      const grade = document.querySelector("#result-grade")!.getBoundingClientRect();
       const panel = document.querySelector("#sprint-result")!;
       return {
-        beside: points.right <= stage.left && points.top === stage.top,
-        grouped: stage.left - points.right < 200,
-        prominent: Math.min(points.height, stage.height) > time.height && points.bottom <= time.top,
+        separate: distance.right <= time.left || distance.bottom <= time.top,
+        prominent: grade.height > 2 * distance.height && grade.bottom <= distance.top,
         overflow: panel.scrollWidth > panel.clientWidth,
       };
     });
-    expect(layout).toEqual({ beside: true, grouped: true, prominent: true, overflow: false });
+    expect(layout).toEqual({ separate: true, prominent: true, overflow: false });
   }
 });
 

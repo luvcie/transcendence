@@ -36,6 +36,36 @@ of future client updates:
   An all clear adds a separate five-line packet. Surge and all-clear packets
   do not receive combo multipliers. Attack multiplier stays at one.
 
+## Marathon+ distance
+
+Contact is recorded on the first lock ending at 2,500 m or farther with a
+current B2B counter of at least 37. The result retains that distance even if
+the chain breaks. Contact has no effect on scoring, survival or the grade.
+
+Each lock earns one base distance. A piece that clears no lines earns 1 m.
+Ordinary singles, doubles and triples earn 2, 3 and 4 m respectively.
+Quads, spin clears (including minis) and all clears earn 7 m when starting
+a B2B chain or 9 m when extending one, even if a clear qualifies in multiple ways.
+
+Consecutive clears add a bonus to that distance, including on B2B clears.
+The first clear is combo 0. A lock without a clear resets the combo and preserves B2B.
+
+| Combo | Extra distance per clear |
+| --- | ---: |
+| 0 | 0 m |
+| 1–2 | 1 m |
+| 3–4 | 2 m |
+| 5–7 | 3 m |
+| 8–10 | 4 m |
+| 11+ | 5 m |
+
+Distance is cumulative. At 260 m the first frost warning can start when the
+board is out of danger. Ice arrives ten seconds later. The first four ice
+rows share one hole, even if earlier rows have shattered. A two-row wave
+always stays together. After the opening, each wave changes the hole.
+Further waves require progress and a cooldown. Distance does not affect
+the grade, gravity or ordinary garbage. Grade is revealed at the end of the run.
+
 ## Board, pieces and handling
 
 The board has 4 to 12 columns (default 10) and 40 rows. Rows 20 through 39

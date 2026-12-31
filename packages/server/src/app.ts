@@ -157,6 +157,7 @@ export function createApp(options: ServerOptions = {}) {
   if (options.tetraim) app.use(tetraimRoutes(options.tetraim, origin => allowed.has(origin)));
   if (options.production) {
     const assets = options.assets ?? resolve(import.meta.dir, "../../web/dist");
+    app.get("/debug", () => Bun.file(resolve(assets, "index.html")));
     app.get("/tetorisueditor", () => Bun.file(resolve(assets, "index.html")));
     app.get("/minolens", () => Bun.file(resolve(assets, "index.html")));
     app.get("/tetraim", () => Bun.file(resolve(assets, "tetraim.html")));

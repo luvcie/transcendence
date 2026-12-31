@@ -27,6 +27,9 @@ import { mountVolumeOverlay } from "./volume-overlay";
 import { GameSounds } from "./game-sounds";
 import { reducedMotion, setClearShake, setPieceEffects } from "./piece-effects";
 import { BoardShake } from "./board-shake";
+import { createMarathonPps } from "./marathon-pps";
+import { mountMarathonPractice } from "./marathon-practice";
+import { mountMarathonScene } from "./marathon-scene";
 import { mountBoardShakeSettings } from "./board-shake-settings";
 import { withMatchReplaySounds, withSprintReplaySounds, type ReplaySoundOutput } from "./replay-sounds";
 import { drawPiecePreview } from "./tile-renderer";
@@ -74,7 +77,8 @@ const netDiagnostics = (() => {
 if (netDiagnostics) (globalThis as unknown as { __42trisNetDiagnostics?: SessionDiagnostics }).__42trisNetDiagnostics = netDiagnostics;
 let hasResume = false;
 try { hasResume = !!sessionStorage.getItem("42tris.resume"); } catch { /* Online session will report storage failures. */ }
-const entryView = initialView(location.href, hasResume);
+const practiceEntry = location.pathname === "/debug" || location.pathname === "/debug/";
+const entryView = practiceEntry ? "solo" : initialView(location.href, hasResume);
 let atHome = entryView !== "lobby";
 const homePreferences = createHomePreferences(() => localStorage);
 const skins = new SkinState(() => localStorage);
@@ -109,6 +113,10 @@ const localMeter = document.querySelector<HTMLElement>("[data-local-meter]")!;
 const marathonHud = document.querySelector<HTMLElement>("#marathon-hud")!;
 const marathonLevelEl = document.querySelector<HTMLElement>("#marathon-level")!;
 const marathonStageEl = document.querySelector<HTMLElement>("#marathon-stage")!;
+const marathonDistanceWrap = document.querySelector<HTMLElement>("#marathon-distance-wrap")!;
+const marathonDistanceEl = document.querySelector<HTMLElement>("#marathon-distance")!;
+const marathonPps = createMarathonPps();
+const marathonPpsEl = document.querySelector<HTMLElement>("#marathon-pps")!;
 const marathonGravityEl = document.querySelector<HTMLElement>("#marathon-gravity")!;
 const marathonFrostWrap = document.querySelector<HTMLElement>("#marathon-frost-wrap")!;
 const marathonFrostEl = document.querySelector<HTMLElement>("#marathon-frost")!;
@@ -147,9 +155,15 @@ const replaySoundOutput: ReplaySoundOutput = {
   },
   stop: () => soundPlayer.stop(),
 };
+const marathonScene = mountMarathonScene();
+let practice: ReturnType<typeof mountMarathonPractice> | undefined;
+function leavePractice() {
+  practice?.dispose();
+  practice = undefined;
+}
 const backgrounds = mountBackgroundSettings(document.querySelector<HTMLElement>("#settings-backgrounds")!,
-  document.querySelector<HTMLImageElement>("#gameplay-background")!);
-setupSettingsTabs(cancelKeyCapture, setupSkins(skins), soundSettings.show, backgrounds.show);
+  document.querySelector<HTMLImageElement>("#gameplay-background")!, marathonScene);
+const restoreSettingsTab = setupSettingsTabs(cancelKeyCapture, setupSkins(skins), soundSettings.show, backgrounds.show);
 void sounds.select(sounds.preferences.active, false);
 const unlockSounds = () => {
   if (sounds.preferences.enabled && sounds.preferences.active !== "silent") {
@@ -318,6 +332,7 @@ let settingsFromMenu = false;
 function openSettings(fromMenu: boolean) {
   settingsFromMenu = fromMenu;
   holdGame(fromMenu);
+  restoreSettingsTab();
   settingsDialog.showModal();
   refreshHud();
   syncMusic();
@@ -372,6 +387,8 @@ async function launchMode(mode: SingleplayerMode, training = mode === "sprint" &
     abandonSprintRecording();
     solo = new Singleplayer(mode, seed, now, handling, Number(widthSelect.value));
   }
+  marathonPps.reset();
+  marathonScene.reset(mode === "marathon", practice?.reset());
   if (mode === "marathon") void soundPlayer.prepareIce();
   display = solo.game;
   gameSounds.reset();
@@ -469,6 +486,8 @@ function showLocalMenu(tool?: ToolView) {
   display = null;
   resultPanel.hidden = true;
   marathonHud.hidden = true;
+  leavePractice();
+  marathonScene.reset(false);
   marathonCallout.hidden = true;
   localMeter.hidden = true;
   localMeter.removeAttribute("data-phase");
@@ -512,6 +531,8 @@ async function enterOnline() {
   closeMenus();
   sprintClock.hidden = true;
   marathonHud.hidden = true;
+  leavePractice();
+  marathonScene.reset(false);
   marathonCallout.hidden = true;
   localMeter.removeAttribute("data-phase");
   localMeter.removeAttribute("data-windup");
@@ -783,11 +804,13 @@ function refreshHud() {
     : marathon || blitz ? "Make your first move to begin."
     : "Ctrl+Z to undo");
   setHidden(marathonHud, !marathon && !blitz);
+  setHidden(marathonDistanceWrap, !marathon);
   const hudLabel = blitz ? "Blitz status" : "Marathon+ status";
   if ((marathon || blitz) && marathonHud.getAttribute("aria-label") !== hudLabel) {
     marathonHud.setAttribute("aria-label", hudLabel);
-    setText(document.querySelector("#marathon-level-label")!, blitz ? "Score" : "Points");
-    setText(document.querySelector("#marathon-stage-label")!, blitz ? "Level" : "Stage");
+    setHidden(document.querySelector<HTMLElement>("#blitz-score-wrap")!, !blitz);
+    setHidden(document.querySelector<HTMLElement>("#blitz-level-wrap")!, !blitz);
+    setHidden(document.querySelector<HTMLElement>("#marathon-pps-wrap")!, !!blitz);
     setHidden(document.querySelector<HTMLElement>("#marathon-gravity-wrap")!, !!blitz);
   }
   if (blitz) {
@@ -797,8 +820,10 @@ function refreshHud() {
     setHidden(marathonIceWrap, true);
   }
   if (marathon) {
-    setText(marathonLevelEl, String(marathon.level));
-    setText(marathonStageEl, String(marathon.stage));
+    if (practice) practice.observe(marathon.meters, display.stats.b2b);
+    else backgrounds.discover(marathon.meters);
+    setText(marathonPpsEl, marathonPps.read(display.stats.pieces, solo!.elapsedMs));
+    setText(marathonDistanceEl, `${marathon.meters} m`);
     setText(marathonGravityEl, marathon.gravityG.toFixed(2));
     setHidden(marathonFrostWrap, marathon.frostCountdownSec === null);
     if (marathon.frostCountdownSec !== null) setText(marathonFrostEl, `${Math.ceil(marathon.frostCountdownSec)}s`);
@@ -817,11 +842,17 @@ function refreshHud() {
     const m = result.marathon;
     const b = result.blitz;
     setText(document.querySelector("#result-time")!, `${m || b ? "Time " : ""}${formatTime(result.elapsedMs)}`);
-    setText(document.querySelector("#result-grade")!, m ? `Grade ${m.grade}` : "");
-    setHidden(document.querySelector<HTMLElement>("#marathon-result-score")!, !m && !b);
+    setText(document.querySelector("#result-grade")!, m?.grade ?? "");
+    setHidden(document.querySelector<HTMLElement>("#marathon-result-grade")!, !m);
+    const contact = practice ? practice.contactPreview : m?.contactMeters;
+    setHidden(document.querySelector<HTMLElement>("#contact-badge")!, contact == null);
+    if (contact != null) {
+      setText(document.querySelector("#contact-distance")!, contact.toLocaleString("en-US") + " m");
+      setHidden(document.querySelector<HTMLElement>("#contact-preview")!, !practice);
+    }
+    setHidden(document.querySelector<HTMLElement>("#result-distance")!, !m);
+    setHidden(document.querySelector<HTMLElement>("#blitz-result-score")!, !b);
     setHidden(document.querySelector<HTMLElement>("#sprint-outcome")!, !!m || (!!b && result.outcome === "complete"));
-    setText(document.querySelector("#result-points-label")!, b ? "Score" : "Points");
-    setText(document.querySelector("#result-stage-label")!, b ? "Level" : "Stage");
     setText(document.querySelector("#result-finesse")!, `Finesse ${finesseSummary(result.finesse)}`);
     setHidden(document.querySelector<HTMLElement>("#marathon-result-stats")!, !m);
     setHidden(document.querySelector<HTMLElement>("#blitz-result-stats")!, !b);
@@ -844,13 +875,13 @@ function refreshHud() {
       setText(document.querySelector("#result-blitz-max-b2b")!, String(b.maxB2b));
       setText(document.querySelector("#result-blitz-all-clears")!, String(b.allClears));
     } else if (m) {
-      setText(resultModeLabel, "Marathon+");
-      setText(document.querySelector("#result-points")!, String(m.level));
-      setText(document.querySelector("#result-stage")!, String(m.stage));
+      setText(resultModeLabel, practice ? "Marathon+ practice" : "Marathon+");
       setText(document.querySelector("#result-attack")!, String(result.stats.attack));
       setText(document.querySelector("#result-apm")!, result.elapsedMs > 0 ? (result.stats.attack * 60000 / result.elapsedMs).toFixed(1) : "N/A");
       setText(document.querySelector("#result-marathon-lines")!, String(result.stats.lines));
       setText(document.querySelector("#result-marathon-pieces")!, String(result.stats.pieces));
+      setText(document.querySelector("#result-marathon-pps")!, result.elapsedMs > 0 ? (result.stats.pieces * 1000 / result.elapsedMs).toFixed(2) : "0.00");
+      setText(document.querySelector("#result-distance")!, `${m.meters} m`);
       setText(document.querySelector("#result-max-b2b")!, String(m.maxB2b));
       setText(document.querySelector("#result-max-combo")!, String(m.maxCombo));
       setText(document.querySelector("#result-t-spin-doubles")!, String(m.tSpinDoubles));
@@ -922,7 +953,7 @@ function observeSoloSounds(input?: InputId) {
   }
 }
 
-function render() {
+function render(delta: number) {
   const shake = atHome || playback || competitivePlayback || !display || settingsDialog.open || reducedMotion?.matches
     ? 0 : boardShake.offset(performance.now(), boardShakeSettings.strength());
   const translate = shake === 0 ? "" : `0px ${shake.toFixed(2)}px`;
@@ -958,6 +989,9 @@ function render() {
   const ice = marathon?.iceHp.length
     ? { hp: marathon.iceHp, maxHp: ICE_ROW_MAX_HP, flash: marathon.refreezeFlash } : undefined;
   drawBoard(ctx, display, skins.loaded, showGhost, ice);
+  if (marathon && !solo?.paused && !solo?.result)
+    marathonScene.advance(marathon, delta, !!reducedMotion?.matches,
+      practice?.b2b ?? display.stats.b2b, practice?.position);
 }
 
 function toggleMenu() {
@@ -1044,7 +1078,7 @@ function frame(now: number) {
     display = solo.game;
     refreshHud();
   }
-  render();
+  render(delta);
   frameId = requestAnimationFrame(frame);
 }
 
@@ -1053,6 +1087,7 @@ window.addEventListener("pagehide", e => {
   holdExit.cancel(); modeRequest++; music.release(); soundPlayer.stop(); cancelAnimationFrame(frameId); handleFocusLoss(); online?.session.stop();
   if (!e.persisted) {
     backgrounds.dispose();
+    marathonScene.dispose();
     disposeGameplayLoadout();
     showView.disposeHome(); audioSettings.dispose(); boardShakeSettings.dispose(); nowPlaying.dispose(); holdExit.dispose(); disposeGuestMenuEscape(); volumeOverlay.dispose();
     accountForm.dispose(); disposeAccountMenu();
@@ -1068,5 +1103,8 @@ window.addEventListener("pageshow", e => {
   frameId = requestAnimationFrame(frame);
   void account.refresh();
 });
-if (entryView === "emoji" || entryView === "minolens") showTool(entryView, false);
+if (practiceEntry) {
+  practice = mountMarathonPractice(meters => marathonScene.reset(true, meters), focusView);
+  void launchMode("marathon");
+} else if (entryView === "emoji" || entryView === "minolens") showTool(entryView, false);
 else if (!atHome) enterOnline();

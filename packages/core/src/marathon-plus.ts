@@ -7,7 +7,7 @@ import { GARBAGE, ICE, Piece } from "./pieces";
 import { Rng } from "./rng";
 import type { ClearStats } from "./rules";
 
-export const MARATHON_PLUS_VERSION = "42tris-marathon-plus-v3";
+export const MARATHON_PLUS_VERSION = "42tris-marathon-plus-v5";
 export const MARATHON_WIDTH = 10;
 export const MARATHON_BASE_G = 0.02;
 export const MARATHON_OPENING_LINES = 4;
@@ -15,6 +15,8 @@ export const MARATHON_MAX_G = 3.0;
 export const MARATHON_GARBAGE_CAP = 8;
 export const MARATHON_GARBAGE_TRAVEL_FRAMES = 20;
 export const ICE_ROW_MAX_HP = 6;
+export const MARATHON_BEYOND_METERS = 2500;
+export const MARATHON_CONTACT_B2B = 37;
 
 // TETR.IO Quick Play targeting grace decay interval (seconds per 1 grace point) by QP tier 1..10.
 export const QP_GRACE_DECAY_SEC = [0, 4.8, 3.9, 2.1, 1.4, 1.3, 0.9, 0.6, 0.4, 0.3, 0.2] as const;
@@ -23,6 +25,8 @@ export const QP_GRACE_DECAY_SEC = [0, 4.8, 3.9, 2.1, 1.4, 1.3, 0.9, 0.6, 0.4, 0.
 // between locks, so slowing down eases pressure without losing earned points.
 const PACE_FRAMES = 20 * 60;
 const RESPONSE_FRAMES = 4 * 60;
+export const FIRST_FROST_METERS = 260;
+const CLEAN_ICE_ROWS = 4;
 const FROST_WARNING_FRAMES = 10 * 60;
 
 const PACKET_SIZES_EARLY = [2, 2, 2, 3, 3, 4] as const;
@@ -61,6 +65,7 @@ export interface MarathonWindupChunk {
 }
 
 export interface MarathonHudState {
+  readonly meters: number;
   readonly level: number;
   readonly stage: number;
   readonly grade: string;
@@ -89,6 +94,7 @@ export interface MarathonHudState {
 }
 
 export interface MarathonReplayState {
+  readonly meters: number;
   readonly version: typeof MARATHON_PLUS_VERSION;
   readonly seed: number;
   readonly frame: number;
@@ -128,6 +134,7 @@ export interface MarathonReplayState {
   readonly iceDamaged: number;
   readonly maxB2b: number;
   readonly maxCombo: number;
+  readonly contactMeters: number | null;
   readonly tSpinDoubles: number;
   readonly quads: number;
   readonly frostWaves: number;
@@ -138,6 +145,7 @@ export interface MarathonReplayState {
 }
 
 export interface MarathonResult {
+  readonly meters: number;
   readonly elapsedMs: number;
   readonly level: number;
   readonly stage: number;
@@ -150,6 +158,7 @@ export interface MarathonResult {
   readonly iceShattered: number;
   readonly maxB2b: number;
   readonly maxCombo: number;
+  readonly contactMeters: number | null;
   readonly tSpinDoubles: number;
   readonly quads: number;
 }
@@ -203,6 +212,15 @@ export function qpParamsForStage(effectiveStage: number, targetingGrace: number)
   return { qpTier, messinessInner, messinessChange, messinessCenter, garbageFavor, phaseFrames };
 }
 
+// Indexed by the combo counter, starting at zero on the first consecutive clear.
+const COMBO_METERS = [0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5] as const;
+
+function placementMeters({ rows, stats }: LockResult): number {
+  if (!rows.length) return 1; // An empty lock can still have an active B2B chain.
+  const base = stats.chainLength === 0 ? 1 + rows.length : stats.chainLength === 1 ? 7 : 9;
+  return base + COMBO_METERS[Math.min(stats.combo, COMBO_METERS.length - 1)];
+}
+
 /** Deterministic singleplayer Marathon+ simulation engine paired with a core Game. */
 export class MarathonPlusEngine {
   readonly version = MARATHON_PLUS_VERSION;
@@ -211,6 +229,7 @@ export class MarathonPlusEngine {
   private frame = 0;
   private lastTickMs = 0;
   private levelProgress = 0;
+  private meters = 0;
   private gravityG = MARATHON_BASE_G;
   private recentPace = 0;
   private incomingApm = 0;
@@ -245,6 +264,7 @@ export class MarathonPlusEngine {
   private received = 0;
   private iceShattered = 0;
   private iceDamaged = 0;
+  private contactMeters: number | null = null;
   private maxB2b = 0;
   private maxCombo = 0;
   private tSpinDoubles = 0;
@@ -288,8 +308,7 @@ export class MarathonPlusEngine {
     return Math.floor(this.level / 100) + 1;
   }
 
-  // Keep the original stages for scoring. Spread packet size, hole changes and
-  // shorter warnings over three times as much progress as the displayed stage.
+  // Packet size, hole changes and shorter warnings progress every three stages.
   private garbageTier(): number {
     return Math.min(10, Math.floor(this.level / 300) + 1);
   }
@@ -403,6 +422,11 @@ export class MarathonPlusEngine {
     const excludeLast = span > 1 && this.lastFrostHole !== null
       && this.lastFrostHole >= margin && this.lastFrostHole < width - margin;
     let hole = margin + this.holeRng.nextBelow(excludeLast ? span - 1 : span);
+    // Keep the shared RNG in step with ordinary garbage. Count shattered rows
+    // too, so clearing the opening well doesn't start another clean stretch.
+    if (this.lastFrostHole !== null && this.iceShattered + this.iceHp.length < CLEAN_ICE_ROWS) {
+      return this.lastFrostHole;
+    }
     if (excludeLast && hole >= this.lastFrostHole!) hole++;
     this.lastFrostHole = hole;
     return hole;
@@ -436,6 +460,11 @@ export class MarathonPlusEngine {
     const tier = this.garbageTier();
     const { messinessInner, messinessChange, messinessCenter, garbageFavor } = qpParamsForStage(tier, this.targetingGrace);
 
+    this.meters += placementMeters(result);
+    // A previous peak that broke before Beyond doesn't count. A chain carried in does.
+    if (this.contactMeters === null && this.meters >= MARATHON_BEYOND_METERS && result.stats.b2b >= MARATHON_CONTACT_B2B) {
+      this.contactMeters = this.meters;
+    }
     if (result.stats.b2b > this.maxB2b) this.maxB2b = result.stats.b2b;
     if (result.stats.combo > this.maxCombo) this.maxCombo = result.stats.combo;
     if (result.piece === Piece.T && result.spin === "full" && result.rows.length === 2) this.tSpinDoubles++;
@@ -619,7 +648,7 @@ export class MarathonPlusEngine {
     // Every wave needs new progress. Cooldowns limit frequency, never unlock
     // waves on their own. Once warned, a wave keeps its advertised deadline.
     if (this.nextFrostFrame === null) {
-      const earned = this.lastFrostFrame === null ? this.level >= 300 || lines >= 40
+      const earned = this.lastFrostFrame === null ? this.meters >= FIRST_FROST_METERS
         : this.level - this.lastFrostLevel >= 180 || lines - this.lastFrostLines >= 20;
       const interval = (50 - 2 * (tier - 1)) * 60;
       const ready = this.lastFrostFrame === null || this.frame + FROST_WARNING_FRAMES >= this.lastFrostFrame + interval;
@@ -668,6 +697,7 @@ export class MarathonPlusEngine {
     const gravityG = this.gravityG;
     const gravityMs = this.game.gravity;
     return {
+      meters: this.meters,
       level,
       stage,
       grade: marathonGrade(level),
@@ -698,6 +728,7 @@ export class MarathonPlusEngine {
 
   replayState(): MarathonReplayState {
     return {
+      meters: this.meters,
       version: this.version,
       seed: this.seed,
       frame: this.frame,
@@ -737,6 +768,7 @@ export class MarathonPlusEngine {
       iceDamaged: this.iceDamaged,
       maxB2b: this.maxB2b,
       maxCombo: this.maxCombo,
+      contactMeters: this.contactMeters,
       tSpinDoubles: this.tSpinDoubles,
       quads: this.quads,
       frostWaves: this.frostWaves,
@@ -752,6 +784,7 @@ export class MarathonPlusEngine {
     const level = this.level;
     const stage = this.levelStage();
     return Object.freeze({
+      meters: this.meters,
       elapsedMs,
       level,
       stage,
@@ -764,6 +797,7 @@ export class MarathonPlusEngine {
       iceShattered: this.iceShattered,
       maxB2b: this.maxB2b,
       maxCombo: this.maxCombo,
+      contactMeters: this.contactMeters,
       tSpinDoubles: this.tSpinDoubles,
       quads: this.quads,
     });

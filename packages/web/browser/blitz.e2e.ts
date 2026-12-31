@@ -71,8 +71,9 @@ test("Blitz keeps long scores readable and restores the Marathon+ HUD on mode ch
   }
   await page.locator("#result-home-button").click();
   await page.getByRole("button", { name: /^Marathon\+/ }).click();
-  await expect(page.locator("#marathon-level-label")).toHaveText("Points");
-  await expect(page.locator("#marathon-stage-label")).toHaveText("Stage");
+  await expect(page.locator("#marathon-level-label")).toBeHidden();
+  await expect(page.locator("#marathon-stage-label")).toBeHidden();
+  await expect(page.locator("#marathon-distance")).toHaveText("0 m");
   await expect(page.locator("#marathon-gravity-wrap")).toBeVisible();
   await expect(page.locator("#elapsed-time")).toHaveText("0:00.000");
 });

@@ -465,7 +465,7 @@ describe("audio loading and playback", () => {
   });
 });
 
-test("settings tabs wrap across General, Skins, SFX, Audio and Backgrounds and close resets the active panel", () => {
+test("settings tabs wrap across General, Skins, SFX, Audio and Backgrounds and reopening restores the active panel", () => {
   class Tab extends EventTarget {
     tabIndex = -1; attributes = new Map<string, string>(); focused = false;
     setAttribute(key: string, value: string) { this.attributes.set(key, value); }
@@ -481,7 +481,7 @@ test("settings tabs wrap across General, Skins, SFX, Audio and Backgrounds and c
   Object.assign(globalThis, { document: { querySelector: (selector: string) => selector === "#settings-dialog" ? dialog
     : selector === "#settings-audio" ? audio : general } });
   try {
-    setupSettingsTabs(() => {}, open => { panels[0] = open; }, open => { panels[1] = open; }, open => { panels[2] = open; });
+    const restore = setupSettingsTabs(() => {}, open => { panels[0] = open; }, open => { panels[1] = open; }, open => { panels[2] = open; });
     const left = new Event("keydown"); Object.defineProperty(left, "key", { value: "ArrowLeft" });
     tabs[0].dispatchEvent(left);
     expect(panels).toEqual([false, false, true]);
@@ -502,9 +502,11 @@ test("settings tabs wrap across General, Skins, SFX, Audio and Backgrounds and c
     expect(tabs[4].attributes.get("aria-selected")).toBe("true");
     expect(audio.hidden).toBe(true);
     dialog.dispatchEvent(new Event("close"));
-    expect(general.hidden).toBe(false);
+    expect(general.hidden).toBe(true);
     expect(audio.hidden).toBe(true);
     expect(panels).toEqual([false, false, false]);
+    restore();
+    expect(panels).toEqual([false, false, true]);
   } finally {
     if (original) Object.assign(globalThis, { document: original });
     else Reflect.deleteProperty(globalThis, "document");
