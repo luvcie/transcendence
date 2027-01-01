@@ -1,0 +1,311 @@
+#marathon-scene {
+  --tile: round(nearest, 316.666667dvh, 1px);
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: clip;
+  pointer-events: none;
+  background: #102238;
+}
+#marathon-scene .panorama {
+  position: absolute;
+  inset: 0;
+  background: #102238;
+  overflow: clip;
+}
+/* One full repeat past the viewport keeps the wrap seamless on ultrawide screens. */
+#marathon-scene :where(.panorama) > :where(div) {
+  position: absolute;
+  width: calc(100% + var(--tile));
+  height: 100%;
+  background-size: var(--tile) 100%;
+  background-repeat: repeat-x;
+  background-position-x: calc(50vw - var(--tile) / 2);
+  filter: var(--scene-filter, none);
+  will-change: transform;
+}
+#marathon-scene .panorama {
+  /* Frame the reflected sun just outside the playfield, including on narrow screens. */
+  & .sunset, & .clouds { background-position-x: calc(17vw - var(--tile) * .323); }
+  & .clouds { height: 70%; }
+  & .surf, & .headland { bottom: 0; height: 20%; }
+  & .inlet { top: 35%; height: 35%; }
+  & .sky-ridge, & .spires, & .billows, & .village, & .grove, & .ferns, & .peaks, & .alpenglow { bottom: 0; height: 70%; }
+  & .updraft, & .dome, & .highlands, & .cloudbank { bottom: 0; height: 60%; }
+  & .debris { bottom: 0; height: 45%; }
+  & .facets, & .quay, & .pines, & .treeline { bottom: 0; height: 35%; }
+  & .dome { background-position-x: calc(22vw - var(--tile) * .285); }
+  & .satellite { background-position-x: calc(84vw - var(--tile) * .673); }
+  /* The sun is at pixel 361 of 1140. Crop each view around the same point
+     and keep the horizon continuous even on screens wider than the art. */
+  --sun-x: 17vw;
+  & .milkyway, & .first-light, & .sunrise, & .day-sky, & .estuaries, & .airglow, & .blue-limb, & .zenith, & .earth {
+    width: max(100%, var(--tile));
+    left: min(0px, max(100vw - var(--tile), var(--sun-x) - var(--tile) * .317));
+    background: center / 100% 100% no-repeat;
+    will-change: auto;
+  }
+  & .sky-ridge, & .trade-winds, & .jetstream {
+    background-position-x: calc(var(--sun-x) - var(--tile) * .317);
+  }
+  & .moon { background-position-x: calc(24vw - var(--tile) * .327); }
+  & .formation, & .beacons, & .drift { background-position-x: calc(22vw - var(--tile) * .325); }
+  & .wanderer, & .vessel { background-position-x: calc(84vw - var(--tile) * .7); }
+  /* Keep both symbols and their lights anchored outside the playfield. */
+  & .torus, & .lattice {
+    --tile: round(nearest, min(316.666667dvh, 151vw), 1px);
+    width: var(--tile);
+    height: calc(var(--tile) * 6 / 19);
+    left: calc(85vw - var(--tile) * .7);
+    top: calc(44% - var(--tile) * 12 / 95);
+    background-position: center;
+    will-change: auto;
+  }
+  & .torus { left: calc(15vw - var(--tile) * .7); }
+  & .lattice-lights { position: absolute; inset: 0; }
+  & .lattice-lights i, & .torus i {
+    position: absolute;
+    aspect-ratio: 1;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(.62);
+    background: radial-gradient(circle, #fff 0 13%, #fff5ac 18%, #ffb626bb 30%, #ff971a4d 45%, transparent 69%);
+  }
+  & .lattice-lights[data-motion] i { transition: opacity .35s ease, transform .48s ease; }
+  & .lattice-lights i[data-lit] { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  & .torus i {
+    mix-blend-mode: screen;
+    background: radial-gradient(circle, #fff 0 15%, #fff2a1ed 22%, #ffbc47ac 32%, #ff922348 47%, transparent 70%);
+  }
+  & .torus i[data-motion] { transition: opacity .7s ease, transform 1.1s ease; }
+  & .signal-light {
+    position: absolute;
+    width: clamp(32px, 7vmin, 80px);
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    background: radial-gradient(circle, #ffffed 0 8%, #fff8ac 10%, #ffc04a80 23%, transparent 68%);
+    will-change: transform, opacity;
+  }
+  /* Keep the disks round and the moons on the opposite side of the board. */
+  & .mars, & .jupiter, & .saturn, & .uranus, & .neptune,
+  & .galilean, & .saturn-moons, & .uranus-moons, & .triton {
+    --tile: round(nearest, min(316.666667dvh, 170vw), 1px);
+    background-repeat: no-repeat;
+    height: calc(var(--tile) * 6 / 19);
+    top: calc(46% - var(--tile) * 3 / 19);
+    background-position-x: calc(86vw - var(--tile) * .7);
+  }
+  & .jupiter, & .uranus { background-position-x: calc(22vw - var(--tile) * .32); }
+  & .saturn {
+    --tile: round(nearest, min(316.666667dvh, 136vw), 1px);
+    background-position-x: calc(81vw - var(--tile) * .7);
+  }
+  & .triton, & .saturn-moons { background-position-x: calc(23vw - var(--tile) * .32); }
+  & .range {
+    top: 13.333333%;
+    height: 70%;
+    background-position-x: calc(50vw - var(--tile) * .30);
+  }
+  & .floes {
+    bottom: 0;
+    height: 50%;
+    background-position-x: calc(50vw - var(--tile) * .245);
+  }
+  @media (orientation: portrait) {
+    & .moon, & .satellite, & .formation, & .beacons, & .wanderer {
+      --tile: round(nearest, 216vw, 1px);
+      height: calc(var(--tile) * 6 / 19);
+      top: calc(41% - var(--tile) * 3 / 19);
+    }
+    & .moon, & .formation, & .beacons { background-position-x: calc(17vw - var(--tile) * .325); }
+    & .wanderer {
+      top: calc(66% - var(--tile) * 3 / 19);
+      background-position-x: calc(89vw - var(--tile) * .7);
+    }
+    & .torus, & .lattice {
+      --tile: round(nearest, 118vw, 1px);
+      left: calc(87.5vw - var(--tile) * .7);
+      top: calc(69% - var(--tile) * 12 / 95);
+    }
+    & .torus { left: calc(12.5vw - var(--tile) * .7); }
+    /* On tall phones the stats wrap under the board. Stay above them. */
+    @media (max-width: 480px) {
+      & .torus, & .lattice { top: calc(min(69dvh, 118px + 93vw) - var(--tile) * 12 / 95); }
+    }
+    /* Touch controls put the stats alongside the board. Frame the spawn gap instead. */
+    @media (pointer: coarse) and (max-width: 480px) {
+      & .torus, & .lattice {
+        --tile: round(nearest, min(106vw, 46dvh), 1px);
+        top: calc(100px + 5dvh - var(--tile) * 12 / 95);
+      }
+    }
+    & .dome { background-position-x: calc(20vw - var(--tile) * .285); }
+    --sun-x: 15vw;
+    /* Keep the planets clear of the Next queue in the spawn gap. */
+    & .mars, & .jupiter, & .saturn, & .uranus, & .neptune {
+      --tile: round(nearest, min(110vw, 58dvh), 1px);
+      top: calc(18dvh - var(--tile) * 3 / 19);
+      @media (max-width: 480px) {
+        --tile: round(nearest, min(108vw, 46dvh), 1px);
+        top: calc(100px + 5dvh - var(--tile) * 3 / 19);
+      }
+    }
+    & .jupiter, & .uranus { background-position-x: calc(17vw - var(--tile) * .32); }
+    & .saturn { background-position-x: calc(85vw - var(--tile) * .7); }
+    & .valley { background-position-x: calc(82vw - var(--tile) * .69); }
+    & .village { background-position-x: calc(16vw - var(--tile) * .294); }
+    & .canopy, & .grove, & .ferns { background-position-x: calc(21vw - var(--tile) * .32); }
+    & .range { background-position-x: calc(50vw - var(--tile) * .445); }
+    & .floes { background-position-x: calc(50vw - var(--tile) * .375); }
+  }
+}
+#marathon-scene .sea-mist {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    linear-gradient(175deg, transparent 12%, #bbe1f6 54%, transparent 85%),
+    linear-gradient(0deg, #85bddd, transparent 35%);
+}
+#marathon-scene:not([data-no-shading])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  --edge: min(480px, 50vw);
+  --center: min(285px, 22vw);
+  background: linear-gradient(90deg, transparent calc(50% - var(--edge)), #040d1cab calc(50% - var(--center)),
+    #040d1cab calc(50% + var(--center)), transparent calc(50% + var(--edge)));
+}
+#marathon-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(#030c1dd9, transparent 28%, transparent 76%, #030c1d73),
+    #02132a33;
+}
+#marathon-scene:not([hidden]) ~ #game-view {
+  & .board-frame { background: #111; }
+  & .preview-panel canvas { background: #0a111ee0; }
+  & .game-footer, & #now-playing { text-shadow: 0 1px 3px #010817; }
+  & .game-stats dt, & #zen-status { color: #c8dcec; }
+  & #marathon-distance-wrap { color: #95e9ff; white-space: nowrap; }
+}
+#marathon-credit { color: var(--ui-accent); }
+@media (prefers-reduced-motion: reduce) {
+  #marathon-scene .panorama > div { will-change: auto; }
+}
+@media (forced-colors: active) {
+  #marathon-scene { display: none; }
+}
+
+#marathon-scene .ice-weather {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  background:
+    url(/marathon/frost.webp) center / 100% 100% no-repeat,
+    linear-gradient(#509cdb45, #9bdfff28 60%, #8edbff52);
+}
+#marathon-scene .snow {
+  position: absolute;
+  inset: -400px -400px 0 0;
+  background: url(/marathon/snow.webp) repeat;
+  will-change: transform;
+}
+
+/* Practice replaces the header controls, leaving the spawn area clear. */
+#marathon-practice:not([hidden]) {
+  display: contents;
+  & ~ nav, & ~ .app-utilities :is(.community-controls, .guest-menu) { display: none; }
+  & ~ .app-utilities { margin-inline-start: 0; flex-basis: auto; }
+  & > div { display: flex; align-items: center; gap: 8px; }
+  & strong, & output { color: var(--ui-accent); }
+  & :is(select, input[type=number]) {
+    background: var(--ui-control);
+    border: 1px solid var(--ui-control-border);
+    color: var(--ui-text);
+    min-height: 36px;
+    padding: 6px;
+  }
+  & input[type=number] { width: 9ch; appearance: textfield; }
+  & input[type=range] { width: clamp(80px, 11vw, 170px); min-height: 32px; }
+  & output { min-width: 4ch; }
+  & button[aria-pressed=true] { border-color: var(--ui-accent); color: var(--ui-accent); }
+  & .practice-lights { margin-inline-start: auto; }
+  @media (max-width: 1060px) {
+    & .practice-route { flex: 1; min-width: 0; }
+    & select { min-width: 0; flex: 1; }
+    & .practice-lights { order: 1; width: 100%; }
+    & > div { gap: 4px; }
+  }
+  @media (max-width: 480px) {
+    & .practice-route { flex-wrap: wrap; }
+    & strong { font-size: 11px; }
+    & input[type=number] { width: 7ch; padding: 2px; }
+  }
+}
+
+@media (pointer: fine) and (701px <= width <= 1060px) {
+  .app-header:has(#marathon-practice:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18vw;
+    & .brand { justify-self: start; }
+    & .practice-route { grid-row: 2; grid-column: 1; }
+    & .practice-lights { grid-row: 2; grid-column: 2; }
+  }
+}
+@media (max-width: 380px) {
+  .app-header:has(#marathon-practice:not([hidden])) {
+    & .brand img { height: 19px; }
+    & :is(input, select) { font-size: 11px; }
+    & select { padding-inline: 1px; }
+  }
+}
+
+#contact-badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-block: 14px;
+  border-block: 1px solid #e8bc5c70;
+  color: #eee5ce;
+  background: linear-gradient(105deg, #171d36, #272338 50%, #241e28);
+  font-size: 12px;
+  line-height: 1.5;
+  text-wrap: pretty;
+
+  &::before {
+    content: "";
+    flex: none;
+    width: clamp(42px, 12vw, 58px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: url(/marathon/contact.webp) center / cover;
+    box-shadow: 0 0 0 1px #ffda7c99, 0 0 18px #f7bf4c29;
+  }
+  & strong {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    color: #ffe193;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    margin-bottom: 3px;
+  }
+  & #contact-preview { color: #b6dafe; font-size: 10px; letter-spacing: .05em; }
+  @container (width < 380px) {
+    padding: 8px;
+    gap: 8px;
+    font-size: 11px;
+    & strong { font-size: 11px; letter-spacing: .05em; }
+  }
+  & #contact-distance { white-space: nowrap; color: #ffe193; }
+  @media (forced-colors: active) {
+    &::before { display: none; }
+  }
+}

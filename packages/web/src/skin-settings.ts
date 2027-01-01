@@ -235,9 +235,23 @@ export function setupSettingsTabs(cancelCapture: () => void, showSkins: (open: b
   const tabs = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const general = document.querySelector<HTMLElement>("#settings-general")!;
   const audio = document.querySelector<HTMLElement>("#settings-audio")!;
+  const tabKey = "42tris.settingsTab";
+  let selected = 0;
+  try {
+    const saved = localStorage.getItem(tabKey);
+    selected = Math.max(0, tabs.findIndex(tab => tab.id === saved));
+  } catch { /* Keep selection in memory when storage is disabled. */ }
   function activate(index: number) {
+    if (selected !== index) {
+      selected = index;
+      try { localStorage.setItem(tabKey, tabs[index].id); } catch { /* Session only. */ }
+    }
     cancelCapture();
-    tabs.forEach((tab, i) => { tab.setAttribute("aria-selected", String(i === index)); tab.tabIndex = i === index ? 0 : -1; });
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      tab.autofocus = i === index;
+    });
     general.hidden = index !== 0;
     audio.hidden = index !== 3;
     showSkins(index === 1);
@@ -256,5 +270,11 @@ export function setupSettingsTabs(cancelCapture: () => void, showSkins: (open: b
       event.preventDefault(); activate(next); tabs[next].focus();
     });
   });
-  dialog.addEventListener("close", () => activate(0));
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    showSkins(false);
+    showSounds(false);
+    showBackgrounds(false);
+  });
+  return () => activate(selected);
 }

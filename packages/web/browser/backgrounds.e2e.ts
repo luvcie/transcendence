@@ -101,8 +101,12 @@ test("custom background is visible through the clutch sky while the board stays 
   const panel = await openBackgrounds(page);
   await panel.locator("input[type=file]").setInputFiles({ name: "red.png", mimeType: "image/png", buffer: PNG.sync.write(red) });
   await expect(panel.getByRole("button", { name: "red.png", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Same as gameplay" }).click();
+  await panel.getByRole("slider", { name: "Gaussian blur" }).press("ArrowRight");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: /^Marathon\+/ }).click();
+  await expect(page.locator("#marathon-scene")).toBeHidden();
+  await expect(page.locator("#gameplay-background")).toHaveCSS("filter", "blur(0.25px)");
   const board = await page.locator("#board").boundingBox();
   expect(board).not.toBeNull();
   const shot = PNG.sync.read(await page.screenshot({ scale: "css", animations: "disabled" }));
@@ -111,4 +115,12 @@ test("custom background is visible through the clutch sky while the board stays 
   const field = sampleRed(board!.x + 8, board!.y + board!.height * 5 / 24);
   expect(sky).toBeGreaterThan(70);
   expect(field).toBeLessThan(sky / 2);
+  await page.reload();
+  await page.getByRole("button", { name: /^Marathon\+/ }).click();
+  await expect(page.locator("#gameplay-background")).toBeVisible();
+  await expect(page.locator("#marathon-scene")).toBeHidden();
+  await openBackgrounds(page);
+  await panel.getByRole("button", { name: "Journey", exact: true }).click();
+  await expect(page.locator("#marathon-scene")).toBeVisible();
+  await expect(page.locator("#gameplay-background")).toBeHidden();
 });

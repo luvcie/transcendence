@@ -42,6 +42,35 @@ function dropRows(engine: MarathonPlusEngine, rows: number) {
   game.apply(Input.HardDrop, 0);
 }
 
+test("Marathon+ rewards ordinary clears and adds combo bonuses to B2B starts and extensions", () => {
+  const engine = new MarathonPlusEngine(108);
+  expect(engine.hud().meters).toBe(0);
+  // An empty lock breaks the combo but preserves B2B. A single does the reverse.
+  for (const [rows, gain] of [
+    [0, 1], [1, 2], [1, 3], [2, 4], [3, 6], [4, 9], [4, 12], [4, 12],
+    [0, 1], [4, 9], [1, 3], [0, 1], [4, 7],
+  ]) {
+    const before = engine.hud().meters;
+    dropRows(engine, rows);
+    expect(engine.hud().meters - before).toBe(gain);
+  }
+  expect(engine.replayState().meters).toBe(70);
+  expect(engine.buildResult(0).meters).toBe(70);
+});
+
+test("Marathon+ caps the combo bonus at five meters from combo 11 and resets on an empty lock", () => {
+  const engine = new MarathonPlusEngine(108);
+  for (const gain of [2, 3, 3, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7]) {
+    const before = engine.hud().meters;
+    dropRows(engine, 1);
+    expect(engine.hud().meters - before).toBe(gain);
+  }
+  dropRows(engine, 0);
+  const before = engine.hud().meters;
+  dropRows(engine, 3);
+  expect(engine.hud().meters - before).toBe(4);
+});
+
 function singles(engine: MarathonPlusEngine, count: number) {
   for (let i = 0; i < count; i++) {
     dropRows(engine, 0); // Break combo so each single generates zero attack.
@@ -55,7 +84,7 @@ function earnPoints(engine: MarathonPlusEngine, target: number) {
 }
 
 function firstIce(engine: MarathonPlusEngine) {
-  singles(engine, 40);
+  singles(engine, 87);
   advanceDirector(engine, 601);
   expect(engine.hud().iceHp).toEqual([ICE_ROW_MAX_HP]);
 }
@@ -411,7 +440,7 @@ describe("B2B, Surge, cancellation, Ice damage, Frost, Re-Freeze, and Gravity", 
   test("an L-spin single in a chain shatters ice at full HP", () => {
     const engineB2b = new MarathonPlusEngine(42);
     const gb = engineB2b.game;
-    singles(engineB2b, 36);
+    singles(engineB2b, 85);
     dropRows(engineB2b, 4);
     expect(gb.stats.chainLength).toBe(1);
     advanceDirector(engineB2b, 601);
@@ -424,11 +453,13 @@ describe("B2B, Surge, cancellation, Ice damage, Frost, Re-Freeze, and Gravity", 
     if (bHole + 3 < 10) gb.board[(38) * 10 + bHole + 3] = Piece.O;
     gb.board[25 * 10 + ((bHole + 1) % 10)] = Piece.O;
     Object.assign(gb, { piece: Piece.L, rot: 0, x: bHole, y: 37 });
+    const beforeSpin = engineB2b.hud().meters;
     gb.apply(Input.Rotate180, 0);
     gb.apply(Input.HardDrop, 0);
     expect(gb.lastClear?.spin).toBe("mini");
     expect(gb.lastClear?.rows).toEqual([39]);
     expect(gb.lastClear?.stats.chainLength).toBe(2);
+    expect(engineB2b.hud().meters - beforeSpin).toBe(10); // B2B L-spin at combo 2.
     expect(engineB2b.hud().iceHp).toEqual([]);
     expect(engineB2b.hud().iceShattered).toBe(1);
   });
@@ -461,17 +492,64 @@ describe("B2B, Surge, cancellation, Ice damage, Frost, Re-Freeze, and Gravity", 
     const lower = game.board.slice(390);
     game.board[360 + hole - 1] = Piece.L;
     Object.assign(game, { piece: Piece.T, rot: 0, x: hole - 1, y: 36 });
+    const beforeSpin = engine.hud().meters;
     game.apply(Input.Rotate180, 0);
     game.apply(Input.HardDrop, 0);
     expect(game.lastClear).toMatchObject({ spin: "full", rows: [38] });
+    expect(engine.hud().meters - beforeSpin).toBe(8); // First B2B clear at combo 1.
     expect(engine.hud().iceHp).toEqual([6]);
     expect(game.board.slice(390)).toEqual(lower);
   });
 
-  test("frost requires 300 points or 40 lines, a visible warning, then more progress for each wave", () => {
+  test("the first four ice rows line up for a quad, then the hole changes even after a full shatter", () => {
+    const engine = new MarathonPlusEngine(42);
+    const game = engine.game;
+    firstIce(engine);
+    const hole = game.board.subarray(390).indexOf(0);
+    for (let wave = 2; wave <= 4; wave++) {
+      singles(engine, 20);
+      advanceDirector(engine, 50 * 60);
+      expect(game.board.subarray(390).indexOf(0)).toBe(hole);
+    }
+
+    setupLinesAboveIce(game, 0);
+    Object.assign(game, { piece: Piece.I, rot: 1, x: hole - 2, y: SPAWN_Y });
+    game.apply(Input.HardDrop, 0);
+    expect(game.lastClear?.rows).toEqual([36, 37, 38, 39]);
+    expect(engine.hud()).toMatchObject({ iceShattered: 4, iceHp: [] });
+
+    singles(engine, 20);
+    advanceDirector(engine, 50 * 60);
+    expect(engine.hud().iceHp).toEqual([ICE_ROW_MAX_HP]);
+    expect(game.board.subarray(390).indexOf(0)).not.toBe(hole);
+  });
+
+  test("a double wave that adds the fourth ice row keeps both holes aligned", () => {
+    const engine = new MarathonPlusEngine(77);
+    earnPoints(engine, 1500);
+    while (engine.hud().meters < 260) dropRows(engine, 4);
+    advanceDirector(engine, 601);
+    const board = engine.game.board;
+    const hole = board.subarray(390).indexOf(0);
+    for (let wave = 2; wave <= 4; wave++) {
+      singles(engine, 20);
+      advanceDirector(engine, 50 * 60);
+    }
+    expect(iceRowCount(board)).toBe(7);
+    for (let row = 33; row <= 37; row++) {
+      expect(board.subarray(row * 10, (row + 1) * 10).indexOf(0)).toBe(hole);
+    }
+    expect(board.subarray(380, 390)).toEqual(board.subarray(390));
+    expect(board.subarray(390).indexOf(0)).not.toBe(hole);
+  });
+
+  test("frost starts at 260 m, with a visible warning and more progress for each wave", () => {
     const fast = new MarathonPlusEngine(55);
     earnPoints(fast, 300);
-    expect(fast.game.stats.lines).toBeLessThan(40);
+    expect(fast.hud().meters).toBeLessThan(260);
+    advanceDirector(fast, 1);
+    expect(fast.hud().frostEnabled).toBe(false);
+    while (fast.hud().meters < 260) dropRows(fast, 4);
     advanceDirector(fast, 1);
     expect(fast.hud()).toMatchObject({ frostCountdownSec: 10, callout: "FROST APPROACHING" });
     advanceDirector(fast, 599);
@@ -482,12 +560,15 @@ describe("B2B, Surge, cancellation, Ice damage, Frost, Re-Freeze, and Gravity", 
     expect(fast.hud()).toMatchObject({ frostWaves: 1, frostCountdownSec: null });
 
     const slow = new MarathonPlusEngine(55);
-    singles(slow, 39);
+    singles(slow, 86);
+    dropRows(slow, 0);
+    expect(slow.hud().meters).toBe(259);
     advanceDirector(slow, 180 * 60);
     expect(slow.hud().frostEnabled).toBe(false);
-    singles(slow, 1);
+    dropRows(slow, 0);
+    expect(slow.hud().meters).toBe(260);
     advanceDirector(slow, 601);
-    expect(slow.hud()).toMatchObject({ frostWaves: 1, level: 40 });
+    expect(slow.hud()).toMatchObject({ frostWaves: 1, level: 86 });
     singles(slow, 20);
     advanceDirector(slow, 50 * 60 - 1);
     expect(slow.hud().frostWaves).toBe(1);
@@ -499,6 +580,7 @@ describe("B2B, Surge, cancellation, Ice damage, Frost, Re-Freeze, and Gravity", 
     const late = new MarathonPlusEngine(77);
     const gl = late.game;
     earnPoints(late, 2100);
+    while (late.hud().meters < 260) dropRows(late, 4);
     dropRows(late, 1); // Spend the accumulated surge before chipping ice.
     advanceDirector(late, 601);
 
@@ -675,7 +757,7 @@ describe("Singleplayer Marathon+ determinism & pause", () => {
     expect(run.started).toBe(false);
     expect(run.elapsedMs).toBe(0);
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 21; i++) {
       setupLinesAboveIce(run.game, 4);
       Object.assign(run.game, { piece: Piece.I, rot: 1, x: 2, y: SPAWN_Y });
       run.apply(Input.HardDrop, 10000);
@@ -717,7 +799,7 @@ describe("Singleplayer Marathon+ determinism & pause", () => {
 
     // Trigger a frost wave top-out on the exact coincident deadline of a game step.
     const frostRun = new Singleplayer("marathon", 91, 0);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 87; i++) {
       setupLinesAboveIce(frostRun.game, 0);
       Object.assign(frostRun.game, { piece: Piece.I, rot: 1, x: 2, y: SPAWN_Y });
       frostRun.apply(Input.HardDrop, 0);
@@ -752,4 +834,36 @@ test("time alone does not advance the stage and earned grades stay a surprise un
   }
   expect(engine.hud().grade).not.toBe("D");
   expect(engine.hud().callout).toBeNull();
+});
+
+test("contact requires a live chain in Beyond and remembers the first qualifying lock", () => {
+  const engine = new MarathonPlusEngine(108);
+  for (let i = 0; i < 38; i++) dropRows(engine, 4);
+  expect(engine.game.stats.b2b).toBe(37);
+  expect(engine.buildResult(0).contactMeters).toBeNull();
+  while (engine.hud().meters < 2500) dropRows(engine, 1);
+  expect(engine.buildResult(0).maxB2b).toBe(37);
+  expect(engine.buildResult(0).contactMeters).toBeNull();
+
+  for (let i = 0; i < 37; i++) dropRows(engine, 4);
+  expect(engine.game.stats.b2b).toBe(36);
+  expect(engine.buildResult(0).contactMeters).toBeNull();
+  dropRows(engine, 4);
+  const first = engine.hud().meters;
+  expect(engine.buildResult(0).contactMeters).toBe(first);
+  dropRows(engine, 4);
+  dropRows(engine, 1);
+  expect(engine.game.stats.b2b).toBe(0);
+  expect(engine.game.topOut).toBe(false);
+  expect(engine.replayState().contactMeters).toBe(first);
+  expect(engine.buildResult(0).contactMeters).toBe(first);
+});
+
+test("arriving in Beyond with all lights already lit counts on the crossing lock", () => {
+  const engine = new MarathonPlusEngine(109);
+  for (let i = 0; i < 38; i++) dropRows(engine, 4);
+  Object.assign(engine, { meters: 2499 });
+  dropRows(engine, 0);
+  expect(engine.buildResult(0).contactMeters).toBe(2500);
+  expect(new MarathonPlusEngine(109).buildResult(0).contactMeters).toBeNull();
 });
