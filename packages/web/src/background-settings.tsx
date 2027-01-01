@@ -28,16 +28,19 @@ function initialBlur() {
   return px >= 0 && px <= maxBlur && Number.isInteger(px * 4) ? px : 0;
 }
 
+function discoveryIndex(value: string | null) {
+  const saved = Number(value);
+  // Preserve the last unlocked landscape from before the ascent was extended.
+  const milestone = saved === 960 || saved === 1080 ? 1050 : saved === 1200 ? 1260 : saved;
+  const reached = landscapeAt(milestone);
+  return route.findIndex(place => place === reached);
+}
+
 export function mountBackgroundSettings(panel: HTMLElement, backdrop: HTMLImageElement,
   scene: ReturnType<typeof mountMarathonScene>) {
   const [blur, setBlur] = createSignal(initialBlur(), { name: "backgroundBlur" });
   const [journey, setJourney] = createSignal(read(journeyKey) !== "false", { name: "marathonJourney" });
-  const saved = Number(read(discoveredKey));
-  // Preserve the last unlocked landscape from before the ascent was extended.
-  const milestone = saved === 960 || saved === 1080 ? 1050 : saved === 1200 ? 1260 : saved;
-  // Older planet distances fall between stops on the new route.
-  const reached = landscapeAt(milestone);
-  let furthest = route.findIndex(place => place === reached);
+  let furthest = discoveryIndex(read(discoveredKey));
   const [discovered, setDiscovered] = createSignal(furthest, { name: "discoveredStops" });
   const [stop, setStop] = createSignal(0, { name: "journeyPreview" });
   const [motion, setMotion] = createSignal(read(motionKey) !== "false", { name: "marathonMotion" });
@@ -55,6 +58,13 @@ export function mountBackgroundSettings(panel: HTMLElement, backdrop: HTMLImageE
   function save(key: string, value: number | boolean) {
     try { localStorage.setItem(key, String(value)); }
     catch { setNote("Could not save this change. It applies for this session only."); }
+  }
+
+  function syncDiscovery(index: number) {
+    const saved = discoveryIndex(read(discoveredKey));
+    furthest = Math.max(furthest, index, saved);
+    setDiscovered(furthest);
+    if (furthest > saved) save(discoveredKey, route[furthest].start);
   }
 
   async function restore() {
@@ -121,7 +131,17 @@ export function mountBackgroundSettings(panel: HTMLElement, backdrop: HTMLImageE
   const dispose = render(() => {
     onSettled(() => {
       void restore();
-      return () => { pending?.abort(); db?.close(); };
+      function onStorage(event: StorageEvent) {
+        if (event.key === discoveredKey && event.newValue !== null && event.storageArea === localStorage) {
+          syncDiscovery(discoveryIndex(event.newValue));
+        }
+      }
+      window.addEventListener("storage", onStorage);
+      return () => {
+        window.removeEventListener("storage", onStorage);
+        pending?.abort();
+        db?.close();
+      };
     });
     createEffect(() => ({ blur: blur(), journey: journey(), motion: motion(), shading: shading() }), settings => {
       if (settings.blur) backdrop.style.setProperty("--blur", settings.blur + "px");
@@ -227,9 +247,8 @@ export function mountBackgroundSettings(panel: HTMLElement, backdrop: HTMLImageE
   return {
     discover(meters: number) {
       if (furthest + 1 >= route.length || meters < route[furthest + 1].start) return;
-      while (furthest + 1 < route.length && meters >= route[furthest + 1].start) furthest++;
-      setDiscovered(furthest);
-      save(discoveredKey, route[furthest].start);
+      const reached = landscapeAt(meters);
+      syncDiscovery(route.findIndex(place => place === reached));
     },
     show(visible: boolean) {
       panel.hidden = !visible;

@@ -8,7 +8,6 @@ async function blurTile(url: string, radius: number) {
     const { width, height } = image;
     const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext("2d")!;
-    if (!("filter" in ctx)) throw new Error("Canvas filters unavailable");
     const pad = Math.ceil(3 * radius);
     ctx.filter = `blur(${radius}px)`;
     ctx.fillStyle = ctx.createPattern(image, "repeat-x")!;
@@ -19,6 +18,11 @@ async function blurTile(url: string, radius: number) {
 
 scope.onmessage = async ({ data }: MessageEvent<{ urls: string[]; radius: number }>) => {
   try {
+    const probe = new OffscreenCanvas(1, 1).getContext("2d");
+    if (!probe || !("filter" in probe)) {
+      scope.postMessage(null);
+      return;
+    }
     const tiles = await Promise.all(data.urls.map(url => blurTile(url, data.radius)));
     scope.postMessage(tiles);
   } catch {

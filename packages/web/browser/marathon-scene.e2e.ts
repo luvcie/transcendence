@@ -226,6 +226,22 @@ test("the route remembers discovered locations while keeping future places hidde
   await expect(stops.getByRole("button", { name: "910 m" })).toBeDisabled();
 });
 
+test("route discoveries advance across tabs and survive a stale write", async ({ page, context }) => {
+  await page.goto("/");
+  await page.locator("#nav-settings-button").click();
+  await page.locator("#tab-backgrounds").click();
+  await page.getByText("Preview the route", { exact: true }).click();
+  const arctic = page.getByRole("group", { name: "Preview location" }).getByRole("button", { name: "600 m", exact: true });
+  await expect(arctic).toBeDisabled();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.evaluate(() => localStorage.setItem("42tris.marathonDiscovered", "600"));
+  await expect(arctic).toBeEnabled();
+  await other.evaluate(() => localStorage.setItem("42tris.marathonDiscovered", "90"));
+  await expect.poll(() => other.evaluate(() => localStorage.getItem("42tris.marathonDiscovered"))).toBe("600");
+  await expect(arctic).toBeEnabled();
+});
+
 test("old discoveries keep the stops reached before the route changed", async ({ page }) => {
   await page.goto("/");
   for (const [saved, last, next] of [[960, 1050, 1120], [1080, 1050, 1120], [1200, 1260, 1350], [1860, 1790, 1890]]) {
@@ -274,6 +290,21 @@ test("practice visits the Solar System in order and loads every layer", async ({
   }
 });
 
+test("a failed Beyond preload keeps Contact visible and retries the missing layer", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/marathon/lattice.webp", request => ++attempts === 1 ? request.abort() : request.continue());
+  await page.goto("/debug?m=2499");
+  const scene = page.locator("#marathon-scene .panorama");
+  await expect.poll(() => attempts).toBeGreaterThan(0);
+  await expect(scene).toHaveAttribute("data-place", "Contact");
+  await page.keyboard.press("Space");
+  await expect(scene.last()).toHaveAttribute("data-place", "Beyond");
+  await expect(scene.last().locator(".lattice-lights [data-lit]")).toHaveCount(37);
+  await expect(scene).toHaveCount(1, { timeout: 15000 });
+  await expect(scene).toHaveAttribute("data-place", "Beyond");
+  expect(attempts).toBeGreaterThan(1);
+});
+
 test("practice jumps through the route without changing a run or unlocking scenery", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("42tris.marathonDiscovered", "90"));
   await page.goto("/debug");
@@ -309,6 +340,7 @@ test("practice jumps through the route without changing a run or unlocking scene
   await page.locator("#home-button").click();
   await page.getByRole("button", { name: "Abandon game" }).click();
   await expect(page).toHaveURL("/");
+  await expect(page).toHaveTitle("42tris");
   await expect(page.locator("#marathon-practice")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("42tris.marathonDiscovered"))).toBe("90");
   await page.getByRole("button", { name: /^Marathon\+/ }).click();

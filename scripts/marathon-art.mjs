@@ -938,7 +938,6 @@ function thinAir() {
     [820, 7],
   ]) {
     const y = round(hill(x)) - floor(r * 0.72);
-    box(x - r, y, r * 2, r * 2, "272447");
     oval(x, y, r, r, "8985be");
     oval(x - 2, y, r - 2, r, "53568c");
     box(x - r - 1, y, 2 * r + 3, r * 2, "292b59");

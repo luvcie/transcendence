@@ -22,6 +22,7 @@ export function mountMarathonPractice(jump: (meters: number) => void, focusGame:
   let previewMeters: number | null = null;
   for (const stop of route) place.add(new Option(stop.name, String(stop.start)));
   panel.hidden = false;
+  const previousTitle = document.title;
   document.title = "Marathon+ practice | 42tris";
 
   function showPosition(meters: number) {
@@ -45,6 +46,7 @@ export function mountMarathonPractice(jump: (meters: number) => void, focusGame:
     if (distance.value && distance.validity.valid) seek(distance.valueAsNumber);
     else distance.value = String(shown);
   };
+  distance.onblur = () => { distance.value = String(shown); };
   distance.onkeydown = event => {
     if (event.key === "Enter") focusGame();
   };
@@ -88,6 +90,7 @@ export function mountMarathonPractice(jump: (meters: number) => void, focusGame:
     },
     dispose() {
       panel.remove();
+      document.title = previousTitle;
       history.replaceState(null, "", "/");
     },
   };

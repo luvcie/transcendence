@@ -91,11 +91,27 @@ function panorama(place: Landscape, origin: number) {
   }) : [];
   let phase = 0;
   let strength = 0;
-  let ready = false;
-  void Promise.all(sources.map(decode)).then(() => { ready = true; }, () => { /* Keep the previous landscape. */ });
+  let pending = sources.length;
+  let disposed = false;
+  const retries: number[] = [];
   let timer: number | undefined;
   let worker: Worker | undefined;
   let urls: string[] = [];
+
+  async function loadLayer(source: string, index: number, delay = 1000) {
+    try {
+      await decode(source);
+    } catch {
+      if (disposed) return;
+      if (!urls.length) layers[index].style.backgroundImage = "";
+      retries[index] = window.setTimeout(() => loadLayer(source, index, Math.min(delay * 2, 30000)), delay);
+      return;
+    }
+    if (disposed) return;
+    if (!layers[index].style.backgroundImage) layers[index].style.backgroundImage = `url("${source}")`;
+    pending--;
+  }
+  sources.forEach((source, i) => void loadLayer(source, i));
 
   function clearBlur() {
     clearTimeout(timer);
@@ -139,7 +155,7 @@ function panorama(place: Landscape, origin: number) {
 
   return {
     group, place, updateBlur,
-    get ready() { return ready; },
+    get ready() { return pending === 0; },
     paint(position: number) {
       for (let i = place.fixedLayers ?? 0; i < layers.length; i++) {
         const name = place.layers[i];
@@ -171,6 +187,8 @@ function panorama(place: Landscape, origin: number) {
       }
     },
     dispose() {
+      disposed = true;
+      retries.forEach(id => clearTimeout(id));
       group.remove();
       clearBlur();
     },
